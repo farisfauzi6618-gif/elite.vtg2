@@ -6,15 +6,20 @@ import {mutate,one,run,digest,primary,openPeriod,type Actor} from './storage';
 import {saveLots,versionLots,backfillCosts} from './lots';
 import {syncSales,mapSale,recordManualSale,resolveSource} from './sales';
 import {saveExpense,voidExpense,addAdjustment,recordCash} from './ledger';
+import {savePhotoCost} from './photo-entry';
 import {periodData} from './report';
 export {requireFinance,financeEnabled} from './storage';
 export {overview,listLots,catalogChoices,stockChoices,closingArchive} from './report';
 export async function financeCommand(actor:Actor,value:unknown){
- const parsed=financeAction.safeParse(value);if(!parsed.success)throw new AppError(400,parsed.error.issues[0]?.message??'Input Finance tidak valid.');
+ const parsed=financeAction.safeParse(value);if(!parsed.success){
+  const issue=parsed.error.issues[0],field=String(issue?.path.at(-1)??''),names:Record<string,string>={unitCost:'modal beli per barang',additionalCost:'biaya tambahan per barang',quantity:'jumlah barang',capitalOwner:'pemilik modal',kakakBps:'bagian Kakak',adikBps:'bagian Adik',note:'catatan',description:'keterangan',acquiredOn:'tanggal beli',spentOn:'tanggal biaya',paidOn:'tanggal transfer',soldOn:'tanggal penjualan',unitIds:'pilihan barang terjual',groupId:'pilihan ukuran / warna barang'};
+  throw new AppError(400,field==='note'?'Isi catatan yang jelas. Untuk penjualan lama atau perubahan data, gunakan minimal 8 karakter.':'Periksa '+(names[field]??'isian formulir')+'. Pastikan sudah diisi dengan benar.');
+ }
  const input=parsed.data;
  try{if('kakakBps' in input)bps(input.kakakBps,input.adikBps);if('month' in input)monthRange(input.month);for(const key of ['spentOn','paidOn','soldOn','acquiredOn'] as const)if(key in input)dateMonth(String((input as unknown as Record<string,unknown>)[key]));}catch(error){throw new AppError(400,(error as Error).message);}
  return mutate<unknown>(actor,input,async(tx,revision)=>{
   switch(input.op){
+   case 'photoCost':return savePhotoCost(tx,input,actor,revision);
    case 'lot':return saveLots(tx,input,actor,revision);
    case 'lotVersion':return versionLots(tx,input,actor,revision);
    case 'sync':return syncSales(tx,input,actor);
@@ -43,4 +48,5 @@ export async function financeCommand(actor:Actor,value:unknown){
   }
  });
 }
+export {costPhotoGallery,unpricedPhotoUnits} from './photo-entry';
 export type {FinanceAction};

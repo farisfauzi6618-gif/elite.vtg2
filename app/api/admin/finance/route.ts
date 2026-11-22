@@ -1,6 +1,6 @@
 import {boundary,response,AppError} from '@/modules/catalog/server';
 import {readLimitedText} from '@/modules/catalog/request-limits';
-import {requireFinance,financeCommand,overview,listLots,catalogChoices,stockChoices,closingArchive} from '@/modules/finance/server';
+import {requireFinance,financeCommand,overview,listLots,catalogChoices,stockChoices,closingArchive,costPhotoGallery,unpricedPhotoUnits} from '@/modules/finance/server';
 import {one} from '@/modules/finance/storage';
 import {getSqlClient} from '@/lib/database';
 import {monthRange} from '@/modules/finance/calculations';
@@ -11,6 +11,8 @@ export const GET=(request:Request)=>boundary(async()=>{
  const actor=await requireFinance(request),p=new URL(request.url).searchParams,view=p.get('view')??'overview',month=p.get('month')??new Date(Date.now()+7*3600000).toISOString().slice(0,7);
  if(view==='overview'||view==='export'){try{monthRange(month)}catch{throw new AppError(400,'Bulan Finance tidak valid.');}}
  if(view==='overview')return response({...await overview(month),primary:!actor.delegated});
+ if(view==='gallery')return response(await costPhotoGallery(p));
+ if(view==='unpriced')return response(await unpricedPhotoUnits(p));
  if(view==='lots')return response({lots:await listLots(p)});
  if(view==='catalog')return response({groups:await catalogChoices((p.get('q')??'').slice(0,100),p.get('productId'))});
  if(view==='stock')return response({history:await stockChoices((p.get('groupId')??'').slice(0,100))});

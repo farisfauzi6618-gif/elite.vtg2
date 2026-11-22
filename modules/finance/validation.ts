@@ -4,6 +4,7 @@ const id=z.string().trim().min(1).max(100),amount=z.number().int().min(0).max(1_
 const base={requestId:z.string().uuid()};
 export const mappedLine=z.object({productId:id,groupId:id,quantity:z.number().int().min(1).max(20),unitPrice:positive,stockHistoryId:id.optional()}).strict();
 export const financeAction=z.discriminatedUnion('op',[
+ z.object({...base,op:z.literal('photoCost'),groupId:id,quantity:z.number().int().min(1).max(100000),unitCost:amount,additionalCost:amount,capitalOwner:party,kakakBps:percent,adikBps:percent,acquiredOn:date,mode:z.enum(['inventory','historical']),month,unitIds:z.array(id).max(200),note:text}).strict(),
  z.object({...base,op:z.literal('lot'),groupIds:z.array(id).min(1).max(100),quantity:z.number().int().min(1).max(100000),unitCost:amount,additionalCost:amount,capitalOwner:party,kakakBps:percent,adikBps:percent,acquiredOn:date,mode:z.enum(['inventory','historical']),note:text}).strict(),
  z.object({...base,op:z.literal('lotVersion'),lotIds:z.array(id).min(1).max(100),unitCost:amount.optional(),additionalCost:amount.optional(),capitalOwner:party.optional(),kakakBps:percent,adikBps:percent,note:reason}).strict(),
  z.object({...base,op:z.literal('sync'),month}).strict(),
