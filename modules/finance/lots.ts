@@ -1,4 +1,5 @@
 import {randomUUID} from 'node:crypto';
+import {purchaseSourceNote} from './purchase-source';
 import type {InStatement,Transaction} from '@libsql/client';
 import {AppError} from '@/modules/catalog/server';
 import {bps,dateMonth,sum} from './calculations';
@@ -22,7 +23,7 @@ export function assignCosts(units:FinanceUnit[],pool:AvailableLot[],atRevision:n
 }
 export async function saveLots(tx:Transaction,input:Extract<FinanceAction,{op:'lot'}>,actor:Actor,revision:number){
  bps(input.kakakBps,input.adikBps);dateMonth(input.acquiredOn);if(input.mode==='historical')primary(actor);
- if(input.mode==='historical'&&input.note.trim().length<8)throw new AppError(400,'Lot historis memerlukan alasan pemilik utama.');
+ const creationNote=input.purchaseSource===undefined?input.note:purchaseSourceNote(input.purchaseSource,input.note);
  const ids=[...new Set(input.groupIds)],groups=await rows<{id:string;product_id:string;name:string;label:string;qty:number|null}>(tx,`SELECT g.id,g.product_id,g.label,g.qty,p.name FROM size_groups g JOIN products p ON p.id=g.product_id WHERE g.id IN (${ids.map(()=>'?').join(',')}) AND p.deleted_at IS NULL`,ids);
  if(groups.length!==ids.length)throw new AppError(404,'SKU produk tidak ditemukan.');
  const pool=await costPool(tx,ids),created:string[]=[],batch:InStatement[]=[];
@@ -30,8 +31,8 @@ export async function saveLots(tx:Transaction,input:Extract<FinanceAction,{op:'l
    if(g.qty==null||input.quantity>g.qty-unassigned)throw new AppError(409,'Jumlah lot melebihi stok yang belum dicatat modalnya. Untuk penjualan lama, pemilik utama dapat memakai lot historis.');
   }
   const id=randomUUID(),now=Date.now();created.push(id);
-  batch.push({sql:'INSERT INTO finance_lots(id,product_id,group_id,product_name,label,quantity,acquired_on,mode,created_revision,created_at,created_by,note) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',args:[id,g.product_id,g.id,g.name,g.label,input.quantity,input.acquiredOn,input.mode,revision,now,actor.userId,input.note]},
-   {sql:'INSERT INTO finance_lot_versions(id,lot_id,revision,unit_cost,additional_cost,capital_owner,kakak_bps,created_at,created_by,note) VALUES(?,?,?,?,?,?,?,?,?,?)',args:[randomUUID(),id,revision,input.unitCost,input.additionalCost,input.capitalOwner,input.kakakBps,now,actor.userId,input.note]});
+  batch.push({sql:'INSERT INTO finance_lots(id,product_id,group_id,product_name,label,quantity,acquired_on,mode,created_revision,created_at,created_by,note) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',args:[id,g.product_id,g.id,g.name,g.label,input.quantity,input.acquiredOn,input.mode,revision,now,actor.userId,creationNote]},
+   {sql:'INSERT INTO finance_lot_versions(id,lot_id,revision,unit_cost,additional_cost,capital_owner,kakak_bps,created_at,created_by,note) VALUES(?,?,?,?,?,?,?,?,?,?)',args:[randomUUID(),id,revision,input.unitCost,input.additionalCost,input.capitalOwner,input.kakakBps,now,actor.userId,creationNote]});
  }
  await statements(tx,batch);return {result:{lotIds:created},details:{...input,unitCostBasis:sum([input.unitCost,input.additionalCost])}};
 }

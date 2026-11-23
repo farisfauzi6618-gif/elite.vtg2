@@ -1,3 +1,4 @@
+import {readPurchaseSource} from './purchase-source';
 import {getSqlClient} from '@/lib/database';
 import {AppError} from '@/modules/catalog/server';
 import {calculateMonth,monthRange,sum} from './calculations';
@@ -44,7 +45,8 @@ export async function overview(month:string){
 export async function listLots(params:URLSearchParams){
  const d=getSqlClient(),q=(params.get('q')??'').trim().slice(0,100),group=params.get('groupId')?.slice(0,100)??null,owner=params.get('owner'),offset=Math.floor(Math.min(10000,Math.max(0,Number(params.get('offset'))||0)));
  if(owner&&!['KAKAK','ADIK'].includes(owner))throw new AppError(400,'Pemilik modal tidak valid.');
- return rows<Lot&LotVersion&{used:number;cost_version_id:string}>(d,`SELECT l.*,v.id AS cost_version_id,v.unit_cost,v.additional_cost,v.capital_owner,v.kakak_bps,(SELECT COUNT(*) FROM finance_units u WHERE u.lot_id=l.id) AS used FROM finance_lots l JOIN finance_lot_versions v ON v.lot_id=l.id AND v.revision=(SELECT MAX(revision) FROM finance_lot_versions WHERE lot_id=l.id) WHERE (?='' OR l.product_name LIKE ? OR l.id=?) AND (? IS NULL OR l.group_id=?) AND (? IS NULL OR v.capital_owner=?) ORDER BY l.created_at DESC,l.id LIMIT 101 OFFSET ?`,[q,'%'+q+'%',q,group,group,owner,owner,offset]);
+ const lots=await rows<Lot&LotVersion&{used:number;cost_version_id:string}>(d,`SELECT l.*,v.id AS cost_version_id,v.unit_cost,v.additional_cost,v.capital_owner,v.kakak_bps,(SELECT COUNT(*) FROM finance_units u WHERE u.lot_id=l.id) AS used FROM finance_lots l JOIN finance_lot_versions v ON v.lot_id=l.id AND v.revision=(SELECT MAX(revision) FROM finance_lot_versions WHERE lot_id=l.id) WHERE (?='' OR l.product_name LIKE ? OR l.id=?) AND (? IS NULL OR l.group_id=?) AND (? IS NULL OR v.capital_owner=?) ORDER BY l.created_at DESC,l.id LIMIT 101 OFFSET ?`,[q,'%'+q+'%',q,group,group,owner,owner,offset]);
+ return lots.map(lot=>({...lot,...readPurchaseSource(lot.note)}));
 }
 export async function catalogChoices(q:string,productId:string|null){
  return rows<{id:string;product_id:string;name:string;shortcode:string;label:string;tag_size:string;fits:string;qty:number|null;color_variant_id:string|null}>(getSqlClient(),`SELECT g.id,g.product_id,g.label,g.tag_size,g.fits,g.qty,g.color_variant_id,p.name,p.shortcode FROM size_groups g JOIN products p ON p.id=g.product_id WHERE p.deleted_at IS NULL AND (? IS NULL OR p.id=?) AND (?='' OR p.name LIKE ? OR p.shortcode LIKE ? OR g.id=?) ORDER BY p.updated_at DESC,p.id,g.sort_order LIMIT 51`,[productId,productId,q,'%'+q+'%','%'+q+'%',q]);

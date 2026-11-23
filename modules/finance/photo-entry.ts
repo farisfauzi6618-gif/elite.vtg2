@@ -48,7 +48,7 @@ export async function savePhotoCost(tx:Transaction,input:Extract<FinanceAction,{
   const selected=await rows<{group_id:string;month:string;cost_basis:number|null}>(tx,`SELECT u.group_id,u.cost_basis,s.month FROM finance_units u JOIN finance_sales s ON s.id=u.sale_id WHERE u.id IN (${ids.map(()=>'?').join(',')})`,ids);
   if(selected.length!==ids.length||selected.some(u=>u.group_id!==input.groupId||u.month!==input.month||u.cost_basis!=null))throw new AppError(409,'Pilihan barang berubah atau modalnya sudah terisi. Muat ulang daftar sebelum menyimpan.');
  }else if(ids.length)throw new AppError(400,'Barang stok dan barang terjual harus dicatat terpisah.');
- const saved=await saveLots(tx,{op:'lot',requestId:input.requestId,groupIds:[input.groupId],quantity:input.quantity,unitCost:input.unitCost,additionalCost:input.additionalCost,capitalOwner:input.capitalOwner,kakakBps:input.kakakBps,adikBps:input.adikBps,acquiredOn:input.acquiredOn,mode:input.mode,note:input.note},actor,revision);
+ const saved=await saveLots(tx,{op:'lot',requestId:input.requestId,groupIds:[input.groupId],quantity:input.quantity,unitCost:input.unitCost,additionalCost:input.additionalCost,capitalOwner:input.capitalOwner,kakakBps:input.kakakBps,adikBps:input.adikBps,acquiredOn:input.acquiredOn,mode:input.mode,note:input.note,purchaseSource:input.purchaseSource},actor,revision);
  if(input.mode==='historical')await backfillCosts(tx,{op:'backfillCost',requestId:input.requestId,unitIds:ids,lotId:saved.result.lotIds[0],note:input.note},actor);
  return {result:{lotId:saved.result.lotIds[0],linkedUnits:ids.length},details:{...input,stockNotChanged:true,combinedHistoricalEntry:input.mode==='historical'}};
 }

@@ -140,3 +140,28 @@ test('failed historical linking rolls back its new cost record, audit and revisi
  const p=await seed();await sale(p);await sync();const u=(await overview()).report.units[0],revision=(await client.execute('SELECT revision FROM finance_config')).rows[0].revision;
  await client.execute("CREATE TRIGGER fixture_abort_photo BEFORE UPDATE ON finance_units BEGIN SELECT RAISE(ABORT,'SIMULATED_LINK_FAILURE'); END");const r=await m.POST(request({...photoCost(p,{mode:'historical',unitIds:[u.id]}),requestId:randomUUID()}));assert.equal(r.status,503);assert.equal((await client.execute('SELECT COUNT(*) n FROM finance_lots')).rows[0].n,0);assert.equal((await client.execute('SELECT COUNT(*) n FROM finance_lot_versions')).rows[0].n,0);assert.equal((await client.execute("SELECT COUNT(*) n FROM finance_audit WHERE action='photoCost'")).rows[0].n,0);assert.equal((await client.execute('SELECT revision FROM finance_config')).rows[0].revision,revision);assert.equal((await overview()).report.cogs,null);
 });
+
+async function recordedLots(group){const r=await m.GET(request(undefined,cookie,'https://elite.test','view=lots&groupId='+group));assert.equal(r.status,200);return (await r.json()).lots;}
+test('short supplier names replace historical cost reasons and stay linked to the exact sold cost record',async()=>{
+ const p=await seed(2);await sale(p);await sync();const unit=(await overview()).report.units[0],{note,...body}=photoCost(p,{mode:'historical',unitIds:[unit.id],purchaseSource:'  Ali  '});
+ await command(body);const lots=await recordedLots(p.group);assert.equal(lots.length,1);assert.equal(lots[0].purchaseSource,'Ali');assert.equal(lots[0].legacyNote,'');assert.equal((await overview()).report.cogs,125000);assert.equal((await client.execute({sql:'SELECT qty FROM size_groups WHERE id=?',args:[p.group]})).rows[0].qty,1);
+});
+test('unknown supplier can be left blank for both stock and historical entries without weakening month or owner restrictions',async()=>{
+ const p=await seed(2),{note,...body}=photoCost(p,{purchaseSource:''});await command(body);assert.equal((await recordedLots(p.group))[0].purchaseSource,null);
+ const sold=await seed(1);await sale(sold);await sync();const unit=(await overview()).report.units[0],{note:oldNote,...oldBody}=photoCost(sold,{mode:'historical',unitIds:[unit.id],purchaseSource:''});await command(oldBody);assert.equal((await overview()).report.cogs,125000);
+ const other=await seed(1);await lot(other,{note:'',mode:'historical',purchaseSource:'X'});assert.equal((await recordedLots(other.group))[0].purchaseSource,'X');
+ assert.equal((await m.POST(request({op:'lotVersion',lotIds:[(await recordedLots(p.group))[0].id],kakakBps:5000,adikBps:5000,note:'x',requestId:randomUUID()}))).status,400);
+});
+test('legacy reasons stay separate from supplier names, including after a cost version change',async()=>{
+ const p=await seed(3),id=await lot(p,{note:'Catatan pembelian lama'});let l=(await recordedLots(p.group))[0];assert.equal(l.purchaseSource,null);assert.equal(l.legacyNote,'Catatan pembelian lama');
+ const other=await seed(2);const {note,...body}=photoCost(other,{purchaseSource:'Toko Jaya'});const saved=await command(body);await command({op:'lotVersion',lotIds:[saved.lotId],unitCost:130000,kakakBps:7000,adikBps:3000,note:'Perubahan biaya satuan'});
+ l=(await recordedLots(other.group))[0];assert.equal(l.purchaseSource,'Toko Jaya');assert.equal(l.unit_cost,130000);assert.equal(l.legacyNote,'');assert.ok(id);
+});
+test('invalid supplier input is rejected before cost writes and supplier text remains private to Finance',async()=>{
+ const p=await seed(1),{note,...body}=photoCost(p);
+ for(const purchaseSource of ['A'.repeat(121),'Toko\u0000Jaya',42])assert.equal((await m.POST(request({...body,purchaseSource,requestId:randomUUID()}))).status,400);
+ assert.equal((await client.execute('SELECT COUNT(*) n FROM finance_lots')).rows[0].n,0);
+ await command({...body,purchaseSource:'Supplier <A> & B'});assert.equal((await recordedLots(p.group))[0].purchaseSource,'Supplier <A> & B');
+ const guest=await m.GET(request(undefined,'','https://elite.test','view=lots&groupId='+p.group));assert.equal(guest.status,401);
+ const product=(await client.execute({sql:'SELECT * FROM products WHERE id=?',args:[p.id]})).rows[0];assert.ok(!JSON.stringify(product).includes('Supplier <A> & B'));
+});
