@@ -16,7 +16,9 @@ await migrate(client,new URL('../migrations/',import.meta.url));
 const lookup=key=>client.execute({sql:"SELECT r.product_id FROM photo_public_references r JOIN products p ON p.id=r.product_id WHERE r.photo_key=? AND p.status='published' AND p.deleted_at IS NULL LIMIT 1",args:[key]});
 after(async()=>{client.close();assert.ok(path.resolve(dir).startsWith(path.resolve(tmpdir())+path.sep));await rm(dir,{recursive:true,force:true})});
 test('additive migration backfills every existing gallery without changing business rows; lookup uses photo key index',async()=>{
- assert.equal(JSON.stringify((await client.execute('SELECT * FROM products ORDER BY id')).rows),before);
+ // Product Code is additive metadata; every pre-existing business field must stay exact.
+ const businessRows=(await client.execute('SELECT * FROM products ORDER BY id')).rows.map(({public_code,...business})=>business);
+ assert.equal(JSON.stringify(businessRows),before);
  assert.equal(Number((await client.execute('SELECT COUNT(*) AS n FROM photo_public_references')).rows[0].n),1700);
  assert.equal((await lookup(keys[99][16])).rows[0].product_id,ids[99]);
  const plan=(await client.execute({sql:"EXPLAIN QUERY PLAN SELECT r.product_id FROM photo_public_references r JOIN products p ON p.id=r.product_id WHERE r.photo_key=? AND p.status='published' AND p.deleted_at IS NULL LIMIT 1",args:[keys[99][16]]})).rows.map(r=>r.detail).join('\n');

@@ -1,3 +1,4 @@
+import {normalizedProductCode} from './product-code';
 import {catalogBrands} from './brands';
 import {publicProduct,isSold,isReserved,FITS,type Product} from './catalog-types';
 import {catalogInventory,catalogListing} from './sold-lifecycle';
@@ -13,7 +14,7 @@ export type ListingPage={products:Product[];featured:Product[];selected:Product[
 
 export function listingRequest(params:URLSearchParams):ListingRequest{
   const filters={...LISTING_DEFAULTS};
-  for(const key of Object.keys(filters) as (keyof ListingFilters)[]){const value=params.get(key);if(value!=null){if(value.length>(key==='q'?120:1000)||/[\x00-\x1f]/.test(value))throw Error('Filter katalog tidak valid.');filters[key]=value}}
+  for(const key of Object.keys(filters) as (keyof ListingFilters)[]){const value=params.get(key);if(value!=null){if(value.length>(key==='q'&&normalizedProductCode(value)?804:key==='q'?120:1000)||/[\x00-\x1f]/.test(value))throw Error('Filter katalog tidak valid.');filters[key]=value}}
   if(!['newest','low','high'].includes(filters.sort))filters.sort='newest';
   for(const key of ['min','max'] as const)if(filters[key]&&!/^\d{1,9}(?:\.\d{1,2})?$/.test(filters[key]))throw Error('Rentang harga tidak valid.');
   return {filters,page:parseCatalogPage(params.get('page')),archive:params.get('archive')==='1',explicitSort:params.get('explicitSort')==='1',ids:params.get('ids')?parseSelectionIds(params.get('ids')):[]};
