@@ -24,8 +24,12 @@ export async function copyProductLink(product:Product,copy?:((url:string)=>Promi
   return await Promise.race([Promise.resolve(copy(productShareUrl(product))).then(()=>true),new Promise<boolean>(resolve=>{timer=setTimeout(()=>resolve(false),1500)})]);
  }catch{return false}finally{if(timer!==undefined)clearTimeout(timer)}
 }
-export async function shareStoryFile(file:File,title:string,adapter:{canShare?:(data:{files:File[]})=>boolean;share?:(data:{files:File[];title:string})=>Promise<void>}){
- try{if(!adapter.share||!adapter.canShare?.({files:[file]}))return 'fallback' as const;await adapter.share({files:[file],title});return 'shared' as const}catch(e){return (e as {name?:string})?.name==='AbortError'?'cancelled' as const:'fallback' as const}
+export type ImageShareAdapter={canShare?:(data:{files:File[]})=>boolean;share?:(data:{files:File[]})=>Promise<void>};
+export async function shareImageFiles(files:File[],adapter:ImageShareAdapter){
+ try{if(!files.length||!adapter.share||!adapter.canShare?.({files}))return 'fallback' as const;await adapter.share({files});return 'shared' as const}catch(e){return (e as {name?:string})?.name==='AbortError'?'cancelled' as const:'fallback' as const}
+}
+export function shareStoryFile(file:File,title:string,adapter:{canShare?:(data:{files:File[]})=>boolean;share?:(data:{files:File[];title:string})=>Promise<void>}){
+ return shareImageFiles([file],{canShare:adapter.canShare,share:adapter.share?data=>adapter.share!({...data,title}):undefined});
 }
 type ShareAdapter={share?:(data:{title:string;text:string;url:string})=>Promise<void>;copy?:(url:string)=>Promise<void>};
 export async function performProductShare(product:Product,adapter:ShareAdapter,copyOnly=false,story=false){
