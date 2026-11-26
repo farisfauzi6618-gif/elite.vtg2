@@ -66,16 +66,16 @@ test('ordinary search retains brands, aliases, colors, features and filters',()=
  for(const q of ['EVINRUDE','navy','long sleeve','polo'])assert.equal(m.matchesProduct(product,{q}),true,q);
  assert.equal(m.matchesProduct(product,{q:'EV-1CCE9CA2',size:'XL'}),false);assert.equal(m.matchesProduct(product,{q:'EV-1CCE9CA2',brand:'Other'}),false);
 });
-test('multi-color caption uses accurate ranges/conditions and only actual selected-color details when selected',()=>{
+test('multi-color caption retains searchable codes and safe facts without publishing prices',()=>{
  const colors=[{id:'n',name:'Navy',active:true,price:200000,condition:'Excellent'},{id:'c',name:'Cream',active:true,price:300000,condition:'Good Condition'}];
  const multi={...product,colorVariants:colors,groups:[{...product.groups[0],id:'n-g',colorVariantId:'n',price:null,condition:null},{...product.groups[0],id:'c-g',colorVariantId:'c',price:null,condition:null,fits:['L']}]};
- const general=m.instagramCaption(multi);assert.match(general,/200\.000.*300\.000/);assert.match(general,/Bervariasi: Excellent \/ Good Condition/);assert.match(general,/Size: M \/ L/);assert.doesNotMatch(general,/Color:/);
- const cream=m.instagramCaption({...multi,selectedColorVariantId:'c'});assert.match(cream,/Color: Cream/);assert.match(cream,/Size: L/);assert.doesNotMatch(cream,/200\.000|Excellent/);assert.match(cream,/Code: EV-1CCE9CA2/);
- const missing=m.instagramCaption({...product,condition:null,groups:[{...product.groups[0],condition:null,price:null}],price:null});assert.match(missing,/Lihat kondisi setiap pilihan/);assert.match(missing,/Lihat harga setiap pilihan/);
- const unavailable=m.instagramCaption({...product,groups:[{...product.groups[0],qty:0}]});assert.match(unavailable,/Tidak tersedia untuk dibeli/);assert.doesNotMatch(unavailable,/Shop at/);
+ const general=m.instagramCaption(multi);assert.match(general,/Condition: See condition per option on website/);assert.match(general,/Size Fit to See size options on website/);assert.doesNotMatch(general,/200\.000|300\.000|Price:/);
+ const cream=m.instagramCaption({...multi,selectedColorVariantId:'c'});assert.match(cream,/Size Fit to L/);assert.match(cream,/Condition: Good Condition/);assert.doesNotMatch(cream,/Excellent/);assert.match(cream,/Cari kode: EV-1CCE9CA2/);
+ const missing=m.instagramCaption({...product,condition:null,groups:[{...product.groups[0],condition:null,price:null}],price:null});assert.match(missing,/Condition: See condition per option on website/);assert.doesNotMatch(missing,/Price:/);
+ assert.throws(()=>m.instagramCaption({...product,groups:[{...product.groups[0],qty:0}]}),/stok tersedia/);
 });
 test('admin/public code controls render touch-friendly button actions, copy captions only from saved available data, and hide absent codes',()=>{
- const admin=renderToStaticMarkup(React.createElement(m.ProductCode,{product,admin:true,caption:true,captionDisabled:true}));assert.match(admin,/PRODUCT CODE/);assert.match(admin,/EV-1CCE9CA2/);assert.match(admin,/Copy Code/);assert.match(admin,/Copy IG Caption/);assert.match(admin,/Simpan perubahan/);assert.match(admin,/type="button"/);
+ const admin=renderToStaticMarkup(React.createElement(m.ProductCode,{product,admin:true,caption:true,captionDisabled:true}));assert.match(admin,/PRODUCT CODE/);assert.match(admin,/EV-1CCE9CA2/);assert.match(admin,/Copy Code/);assert.match(admin,/Copy IG Caption/);assert.match(admin,/Tampilkan Harga di Caption/);assert.match(admin,/type="checkbox"/);assert.doesNotMatch(admin,/checked=""/);assert.match(admin,/Simpan perubahan/);assert.match(admin,/type="button"/);
  assert.equal(renderToStaticMarkup(React.createElement(m.ProductCode,{product:{...product,productCode:null},admin:true})), '');
- const customer=renderToStaticMarkup(React.createElement(m.ProductCode,{product}));assert.match(customer,/Product Code/);assert.doesNotMatch(customer,/Copy IG Caption|1cce9ca2-1d95/);
+ const customer=renderToStaticMarkup(React.createElement(m.ProductCode,{product}));assert.match(customer,/Product Code/);assert.doesNotMatch(customer,/Copy IG Caption|Tampilkan Harga di Caption|1cce9ca2-1d95/);
 });

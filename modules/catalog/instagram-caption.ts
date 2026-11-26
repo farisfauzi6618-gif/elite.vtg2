@@ -1,17 +1,51 @@
-import {availableGroups,displayPrice,FITS,type Product} from './catalog-types';
-import {groupColor,selectedColorProduct} from './color-variants';
-import {transactionPrice} from './sale-price';
+import {availableGroups,FITS,money,type Product} from './catalog-types';
+import {groupColor} from './color-variants';
+import {brandLabel} from './brands';
 import {normalizedProductCode} from './product-code';
-import {orderingLocked,scheduleLabel} from './product-schedule';
-export function instagramCaption(parent:Product,now=Date.now()){
- const code=normalizedProductCode(parent.productCode);if(!code)throw Error('Kode tersedia setelah barang terbit dan memiliki stok tersedia.');
+import {transactionPrice} from './sale-price';
+import {orderingLocked} from './product-schedule';
+
+const clean=(value:unknown)=>typeof value==='string'?value.trim().replace(/\s+/g,' '):'';
+const escapePattern=(value:string)=>value.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+function captionTitle(p:Product){
+ const stored=clean(p.brand),prl=/^(?:polo ralph lauren|prl)$/i.test(stored);
+ const brand=prl?'PRL':/^(?:unknown|uknown|unknow|-|brand belum diketahui)$/i.test(stored)?'':brandLabel(stored);
+ const name=prl?clean(p.name).replace(/\bpolo ralph lauren\b/gi,'PRL'):clean(p.name);
+ const hasBrand=brand&&new RegExp('(?:^|[^\\p{L}\\p{N}])'+escapePattern(brand)+'(?=$|[^\\p{L}\\p{N}])','iu').test(name);
+ return (hasBrand?name:[brand,name].filter(Boolean).join(' '))||'Product details on website';
+}
+function common(values:string[],fallback:string){
+ return values.length&&values.every(value=>value&&value.toLowerCase()===values[0].toLowerCase())?values[0]:fallback;
+}
+function measurement(value:unknown){
+ const match=String(value??'').trim().match(/^(\d+(?:[.,]\d+)?)(?:\s*cm)?$/i);
+ return match&&Number(match[1].replace(',','.'))>0?match[1]+' cm':'';
+}
+function defects(value:unknown){
+ const text=clean(value);
+ return /^(?:none|no defects?|no flaws?|tidak ada(?: minus| cacat)?|tanpa (?:minus|cacat)|—)[.!]?$/i.test(text)?'—':text;
+}
+
+// Only share facts common to every available choice unless a color was explicitly selected.
+export function instagramCaption(parent:Product,{showPrice=false}:{showPrice?:boolean}={}){
  const selected=parent.selectedColorVariantId?(parent.colorVariants??[]).find(v=>v.id===parent.selectedColorVariantId&&v.active):null;
  if(parent.selectedColorVariantId&&!selected)throw Error('Pilihan warna tidak tersedia.');
- const p=selected?selectedColorProduct(parent,selected.id):parent,groups=availableGroups(p),available=p.status==='published'&&!p.deletedAt&&groups.length>0;
- const sizes=FITS.filter(f=>groups.some(g=>g.fits.includes(f))),knownSize=groups.length>0&&groups.every(g=>g.fits.length>0);
- const conditions=groups.map(g=>(g.condition??groupColor(p,g)?.condition??p.condition)?.trim()).filter((s):s is string=>!!s),distinct=[...new Set(conditions)];
- const condition=!groups.length||conditions.length!==groups.length?'Lihat kondisi setiap pilihan di website':distinct.length===1?distinct[0]:'Bervariasi: '+distinct.join(' / ');
- const price=groups.length&&groups.every(g=>transactionPrice(p,g)!=null)?displayPrice(p):'Lihat harga setiap pilihan di website';
- const locked=orderingLocked(p,now),status=!available?'Status: Tidak tersedia untuk dibeli':locked?'Mulai bisa dipesan: '+scheduleLabel(p.orderableAt!):null;
- return [p.name.trim()||'ELITE.VTG',selected?'Color: '+selected.name:null,'',`Size: ${knownSize?sizes.join(' / '):'Lihat ukuran aktual di website'}`,`Condition: ${condition}`,`Price: ${price}`,status,'',`Code: ${code}`,'',available&&!locked?'Shop at elitevtg.com':'Info at elitevtg.com',`Search: ${code}`].filter(x=>x!==null).join('\n');
+ const p=selected?{...parent,groups:parent.groups.filter(g=>g.colorVariantId===selected.id)}:parent;
+ const groups=availableGroups(p);
+ if(p.status!=='published'||p.deletedAt||!groups.length)throw Error('Caption hanya tersedia untuk barang terbit dengan stok tersedia.');
+ let priceLines:string[]=[];
+ if(showPrice){
+  const prices=groups.map(g=>transactionPrice(p,g));
+  if(orderingLocked(p)||!prices.every((price):price is number=>price!=null&&Number.isSafeInteger(price)&&price>0&&price<=1000000000))throw Error('Harga aktif belum dapat dipastikan untuk semua pilihan yang bisa dipesan. Nonaktifkan “Tampilkan Harga di Caption” untuk menyalin tanpa harga.');
+  const lowest=Math.min(...prices),different=prices.some(price=>price!==lowest);
+  priceLines=['',`Price: ${different?'Mulai dari ':''}${money(lowest).replace(/\s/g,'')}`];
+ }
+ const fit=common(groups.map(g=>FITS.filter(f=>g.fits.includes(f)).map(f=>f==='One size'?'One Size':f).join(' / ')),'See size options on website');
+ const length=common(groups.map(g=>measurement(g.lengthCm)),groups.every(g=>!measurement(g.lengthCm))?'Not recorded':'See measurements on website');
+ const width=common(groups.map(g=>measurement(g.widthCm)),groups.every(g=>!measurement(g.widthCm))?'Not recorded':'See measurements on website');
+ // Resolve from stored fields: selectedColorProduct's display-only default "None" must not invent an absence of defects.
+ const condition=common(groups.map(g=>clean(g.condition??groupColor(parent,g)?.condition??parent.condition)),'See condition per option on website');
+ const minus=common(groups.map(g=>defects(g.defects??groupColor(parent,g)?.defects??parent.defects)),'See defects per option on website');
+ const code=normalizedProductCode(parent.productCode);
+ return [captionTitle(parent),'',`Size Fit to ${fit}`,`Panjang (Length): ${length}`,`Lebar (Width): ${width}`,`Condition: ${condition}`,`Minus: ${minus}`,...priceLines,'','ORDER VIA WEBSITE',code?`Klik link di bio → Cari kode: ${code}`:'Klik link di bio → Lihat koleksi di website','',showPrice?'Cek stok & langsung checkout di elitevtg.com':'Cek harga & stok, lalu langsung checkout di elitevtg.com','','Ada pertanyaan? Feel free to DM us.','Order via Shopee : +20% Admin'].join('\n');
 }

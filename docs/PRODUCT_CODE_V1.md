@@ -42,9 +42,29 @@ Hanya file migrasi baru dibuat. Semua migrasi lama tetap byte-for-byte. Rilis wa
 
 ## Copy IG Caption
 
-Caption menggunakan nama, fit yang dicatat, kondisi dan harga transaksi/display aktual. Variasi harga ditulis sebagai rentang; variasi kondisi dijelaskan sebagai bervariasi. Informasi kosong diarahkan ke detail website, tidak ditebak. Jika objek mempunyai pilihan warna eksplisit yang valid, hanya informasi warna tersebut dipakai; editor admin menampilkan semua warna bersamaan sehingga caption utama bersifat umum.
+Caption memakai satu template final: brand + nama, Size Fit to, panjang, lebar, kondisi, minus, dan CTA website/DM/Shopee yang disetujui pemilik. Secara default harga tidak dicantumkan; tidak ada perhitungan Shopee. Polo Ralph Lauren ditulis PRL hanya pada caption; brand yang sudah ada di judul tidak digandakan. Nama dan brand di database tetap utuh.
 
-Caption tidak otomatis diposting. Pengelola dapat mengedit hasil salinan di Instagram. Ketika editor dirty, caption dinonaktifkan hingga perubahan disimpan; Copy Code tetap tersedia karena identitas tidak berubah. Produk tanpa stok yang dapat dibeli tidak ditawarkan caption jual. Jadwal yang belum dibuka dicantumkan saat ada.
+Fit berasal dari `groups[].fits`, bukan tag. Panjang/lebar memakai angka tersimpan (suffix cm dibersihkan bila ada). Kondisi dan minus memakai override ukuran → warna → produk. Hanya minus yang secara eksplisit tercatat None/No defects/Tidak ada/Tanpa minus atau sejenisnya ditulis “—”; kosong tetap tidak diketahui. Metadata yang hilang diarahkan ke detail website, tidak ditebak.
+
+Admin saat ini menyediakan tombol caption pada Data barang untuk seluruh produk. Tab ukuran hanya mengatur panel penyuntingan dan bukan pilihan warna caption; tidak otomatis dianggap sebagai pilihan posting. Karena tidak ada pilihan warna caption eksplisit, hasil umum hanya menyebut fakta yang sama pada semua kelompok tersedia. Detail yang berbeda diarahkan ke pilihan di website. Helper tetap menghormati `selectedColorVariantId` aktif bila konteks eksplisit itu diberikan; tidak memilih default cover sebagai pilihan posting dan tidak memakai fallback tampilan yang mengasumsikan minus None.
+
+Checkbox **Tampilkan Harga di Caption** berada dekat tombol Copy IG Caption. Default OFF, tidak disimpan di database/browser, dan kontrol di-reset melalui key product.id saat berpindah barang (termasuk kembali ke barang sebelumnya). Mode OFF identik dengan template final di bawah. Mode ON hanya menyisipkan satu baris `Price: Rp...` setelah Minus dengan paragraf kosong dan mengganti kalimat pengecekan menjadi `Cek stok & langsung checkout di elitevtg.com`.
+
+Harga memakai `transactionPrice` existing (termasuk promo valid ukuran/warna/produk dan snapshot yang sudah di-resolve), diformat rupiah tanpa spasi sesudah Rp. Jika beberapa pilihan tersedia mempunyai harga berbeda, tulis `Price: Mulai dari Rp...` dari pilihan tersedia pada warna aktif, stok tidak habis/seluruhnya Reserved, dan jadwal pemesanan sudah dibuka. Jika ada harga tidak valid/tidak diketahui atau jadwal belum dibuka, copy mode ON ditolak dengan pesan untuk mematikan checkbox; mode OFF tetap tersedia. Harga dihitung lagi dari props produk tersimpan saat tombol ditekan; perubahan editor yang belum disimpan tetap menonaktifkan caption. Tidak ada harga Shopee atau diskon baru yang dihitung.
+
+CTA normal harus persis:
+
+```text
+ORDER VIA WEBSITE
+Klik link di bio → Cari kode: {PRODUCT_CODE}
+
+Cek harga & stok, lalu langsung checkout di elitevtg.com
+
+Ada pertanyaan? Feel free to DM us.
+Order via Shopee : +20% Admin
+```
+
+Kode memakai implementasi public code yang sama, bukan generator kedua. Jika kode tidak valid/tersedia, helper mengganti hanya baris pencarian dengan “Klik link di bio → Lihat koleksi di website”; kontrol existing tetap tersembunyi bila belum ada kode. Barang draf/Sampah/tidak tersedia ditolak helper dan tidak ditawarkan caption oleh UI. Caption tidak otomatis diposting. Ketika editor dirty, caption dinonaktifkan hingga perubahan disimpan; Copy Code tetap tersedia karena identitas tidak berubah. Tidak ada halaman/modal baru atau perubahan Save All Photos.
 
 Clipboard menggunakan `modules/order/clipboard.ts` yang sudah ada. Jika browser menolak salin otomatis, tersedia teks read-only untuk disalin manual. Tombol berukuran sentuh minimal 44px. Tidak memakai API Instagram, AI atau exporter foto baru; Save All Photos tetap utuh.
 
@@ -52,6 +72,8 @@ Clipboard menggunakan `modules/order/clipboard.ts` yang sudah ada. Jika browser 
 
 Tes migrasi memakai salinan migrasi lama di direktori sementara dan database fixture; mencakup backfill barang tersedia, SOLD/draf/Sampah tidak diisi, benturan sekarang/masa depan, immutability, restock, dan idempotensi. Tes aplikasi mencakup pembuatan draf aktual, pencarian case/separator/parsial, visibilitas, pencarian lama, multicolor, isi caption dan rendering kontrol.
 
-Browser lokal pada 390×844 memverifikasi pencarian kode lowercase tanpa separator, detail, nol hasil untuk kode potong, daftar admin, Copy Code yang hanya menyalin kode di Chrome, caption multicolor dengan rentang dan kondisi berbeda, serta caption dirty dinonaktifkan. Clipboard browser dalam Codex tidak dapat dikonfirmasi melalui API bacanya; pemeriksaan isi clipboard yang berhasil dilakukan di Chrome desktop.
+Browser lokal pada 390×844 memverifikasi pencarian kode lowercase tanpa separator, detail, nol hasil untuk kode potong, daftar admin, Copy Code yang hanya menyalin kode di Chrome, caption multicolor dengan fakta bersama tanpa mencampur detail warna, serta caption dirty dinonaktifkan. Clipboard browser dalam Codex tidak dapat dikonfirmasi melalui API bacanya; pemeriksaan isi clipboard yang berhasil dilakukan di Chrome desktop.
 
 Belum diuji pada iPhone Safari fisik. Hasil tes/build final dan daftar file tersedia pada laporan implementasi. Tes order/payment dan Telegram memakai fixture terisolasi; tidak dilakukan transaksi atau pesan produksi untuk pengujian. Aktivasi produksi mengikuti persetujuan rilis pemilik dan diverifikasi pada laporan rilis terpisah.
+
+Validasi enhancement harga lokal 27 November 2026: 67 tes relevan lulus, build/TypeScript/lint helper dan kontrol lulus. Fixture browser pada 390×844 memverifikasi OFF/ON, salinan persis, reset pilihan saat berganti barang dan kembali, harga dari props terbaru, serta penolakan harga tidak valid dengan fallback OFF. Tidak ada pengujian iPhone Safari fisik. Pemilik telah menyetujui rilis enhancement beserta template final; status commit/deployment dan verifikasi produksi dicatat pada laporan rilis terpisah.
