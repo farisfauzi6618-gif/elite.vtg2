@@ -1,3 +1,4 @@
+import {adminPhotoSelection} from '@/modules/catalog/admin-photo-selection';
 import {trashProduct,restoreProduct} from '@/modules/catalog/product-trash';
 import {after} from 'next/server.js';
 import {publicMediaEnabled,retryWithdrawnProductMedia} from '@/modules/catalog/public-product-media';
@@ -14,6 +15,7 @@ export async function GET(request:Request){return boundary(async()=>{await requi
  if(q.get('view')==='version'){const id=textValue(q.get('id'),100),p=await db().prepare('SELECT version FROM products WHERE id=? AND deleted_at IS NULL').bind(id).first<{version:number}>();if(!p)throw new AppError(404,'Barang tidak ditemukan.');const stock=await db().prepare(`SELECT g.id,g.revision,${reservedQuantitySql('g')} AS reservedQty FROM size_groups g WHERE g.product_id=? ORDER BY g.id`).bind(id).all();return conditionalResponse(request,{version:p.version,stock:stock.results})}
  if(q.get('view')==='trash')return conditionalResponse(request,{products:await readProducts(true,true,true)});
  if(q.get('view')==='list')return conditionalResponse(request,{products:await readProducts(true,true),taxonomy:await readTaxonomy()});
+ if(q.get('view')==='photos'){const p=await readProduct(textValue(q.get('id'),100));try{return response(adminPhotoSelection(p,q.get('color')))}catch{throw new AppError(400,'Pilih warna foto yang tersedia, lalu coba lagi.')}}
  if(q.has('id')){const p=await readProduct(q.get('id')!);return conditionalResponse(request,{product:p,history:await readHistory(p.id)})}
  if(q.get('view')==='connection'){await requireOwner(request);const last=await db().prepare('SELECT source,caption_status,photo_status,parse_status,message,instagram_url,created_at FROM import_attempts ORDER BY rowid DESC LIMIT 10').all();return response({config:instagramConfig(),attempts:last.results})}
  return conditionalResponse(request,{products:await readProducts(true),taxonomy:await readTaxonomy()});

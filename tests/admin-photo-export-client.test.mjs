@@ -78,3 +78,24 @@ test('gallery and color exports show an exact scope, no-photo disabled state, an
  const html=renderToStaticMarkup(createElement(m.AdminColorVariants,{product:{name:'Polo',colorVariants:colors,groups:[]},disabled:false,onChange:()=>{},onBusy:()=>{}}));
  assert.match(html,/Save All Photos \(6\)/);assert.match(html,/Save All Photos \(2\)/);assert.match(html,/Hanya foto warna Navy; tidak termasuk warna lain/);assert.match(html,/Hanya foto warna Cream; tidak termasuk warna lain/);assert.doesNotMatch(html,/Save All Photos \(8\)/);
 });
+
+
+test('card export lazily resolves the full gallery once and preserves multi-photo order',async()=>{
+ let loads=0,downloads=0;const states=[];
+ const session=m.createPhotoExportSession(s=>states.push(s),async()=>{downloads++;return response()});
+ assert.equal(loads,0);assert.equal(downloads,0);
+ await session.prepare([],'Card',adapter,async signal=>{loads++;assert.equal(signal.aborted,false);return keys.slice(0,3)});
+ assert.equal(loads,1);assert.equal(downloads,3);assert.equal(states.at(-1).total,3);assert.equal(states.at(-1).phase,'ready');
+ await session.share(adapter);assert.equal(loads,1);assert.equal(downloads,3);session.reset(false);
+});
+test('card gallery metadata is not loaded on unsupported devices and an empty gallery is explicit',async()=>{
+ let loads=0;const states=[],session=m.createPhotoExportSession(s=>states.push(s),async()=>response());
+ await session.prepare([],'Card',{},async()=>{loads++;return keys.slice(0,2)});assert.equal(loads,0);assert.equal(states.at(-1).phase,'unsupported');
+ await session.prepare([],'Card',adapter,async()=>[]);assert.equal(states.at(-1).phase,'error');assert.match(states.at(-1).message,/Belum ada foto/);session.reset(false);
+});
+test('switching cards while gallery metadata loads aborts the old load and cannot download stale photos',async()=>{
+ let finish,oldSignal,downloads=0;const states=[],session=m.createPhotoExportSession(s=>states.push(s),async()=>{downloads++;return response()});
+ const pending=session.prepare([],'Navy',adapter,signal=>{oldSignal=signal;return new Promise(resolve=>finish=resolve)});
+ session.reset();assert.equal(oldSignal.aborted,true);finish(keys.slice(0,2));await pending;
+ assert.equal(downloads,0);assert.equal(states.at(-1).phase,'idle');session.reset(false);
+});

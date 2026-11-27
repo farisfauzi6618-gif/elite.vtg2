@@ -2,7 +2,7 @@ import test,{after} from 'node:test';import assert from 'node:assert/strict';imp
 const dir=await mkdtemp(path.join(os.tmpdir(),'elite-photo-export-'));
 Object.assign(process.env,{TURSO_DATABASE_URL:'file:'+path.join(dir,'photo.db'),TURSO_AUTH_TOKEN:'',ADMIN_EMAIL:'owner@elite.test',ADMIN_PASSWORD_HASH:await hashPassword('LOCAL_PHOTO_EXPORT_PASSWORD'),AUTH_SECRET:'a'.repeat(64),CONFIG_SECRET:'b'.repeat(64),TEAM_ACCESS_SECRET:'c'.repeat(64),SITE_ORIGIN:'https://elite.test',STORAGE_DRIVER:'local',LOCAL_STORAGE_PATH:path.join(dir,'files'),BLOB_READ_WRITE_TOKEN:'',BLOB_STORE_ID:''});delete process.env.VERCEL;
 await mkdir('.test-runtime',{recursive:true});const output=path.resolve('.test-runtime/admin-photo-export-server.mjs');
-await build({stdin:{contents:"export {GET as photo} from './app/api/photos/[key]/route';export {getSqlClient} from './lib/database';export {storage} from './lib/storage';export {loginOwner,ownerCookie} from './lib/auth/owner';export {startTeamSession,hashTeam,sessionCookie} from './modules/catalog/team-access';",resolveDir:process.cwd()},bundle:true,platform:'node',format:'esm',packages:'external',outfile:output,banner:{js:"import {createRequire} from 'node:module';const require=createRequire(import.meta.url);"},plugins:[{name:'next',setup(b){b.onResolve({filter:/^next\/(headers|navigation)$/},a=>({path:a.path+'.js',external:true}))}}]});
+await build({stdin:{contents:"export {GET as catalog} from './app/api/admin/katalog/route';export {GET as photo} from './app/api/photos/[key]/route';export {getSqlClient} from './lib/database';export {storage} from './lib/storage';export {loginOwner,ownerCookie} from './lib/auth/owner';export {startTeamSession,hashTeam,sessionCookie} from './modules/catalog/team-access';",resolveDir:process.cwd()},bundle:true,platform:'node',format:'esm',packages:'external',outfile:output,banner:{js:"import {createRequire} from 'node:module';const require=createRequire(import.meta.url);"},plugins:[{name:'next',setup(b){b.onResolve({filter:/^next\/(headers|navigation)$/},a=>({path:a.path+'.js',external:true}))}}]});
 const m=await import(pathToFileURL(output)),db=m.getSqlClient();await migrate(db,new URL('../migrations/',import.meta.url));
 const origin='https://elite.test',loginRequest=new Request(origin,{headers:{Origin:origin}}),token=await m.loginOwner(loginRequest,{email:'owner@elite.test',password:'LOCAL_PHOTO_EXPORT_PASSWORD'}),cookie=m.ownerCookie(loginRequest,token).split(';')[0];
 const call=(key,{suffix='?export=ios',auth=cookie,headers={}}={})=>m.photo(new Request(origin+'/api/photos/'+key+suffix,{headers:{Cookie:auth,...headers}}),{params:Promise.resolve({key})});
@@ -32,4 +32,18 @@ test('missing photos, non-photo private objects, invalid bytes and excessive sou
  const broken=await seed('jpeg');await m.storage.put(broken.key,new Uint8Array([255,216,255,1]),{httpMetadata:{contentType:'image/jpeg'}});assert.equal((await call(broken.key)).status,422);
  const big=await seed('jpeg');await m.storage.put(big.key,new Uint8Array(8*1024*1024+1),{httpMetadata:{contentType:'image/jpeg'}});assert.equal((await call(big.key)).status,413);
  assert.equal((await call('proof/private')).status,404);assert.equal((await call('qris/private')).status,404);
+});
+
+
+test('card gallery endpoint stays admin-only, returns all photos in one selected color, and keeps list responses lightweight',async()=>{
+ const id=crypto.randomUUID(),a=await seed('jpeg'),b=await seed('png'),c=await seed('jpeg');
+ const colors=[{id:'navy',name:'Navy',active:true,photoKey:b.key,photoKeys:[b.key,c.key]},{id:'cream',name:'Cream',active:true,photoKey:a.key,photoKeys:[a.key]}];
+ await db.execute({sql:"INSERT INTO products(id,shortcode,instagram_url,name,photo_key,photo_keys,color_variants,status,created_at,updated_at) VALUES(?,?,'','Card fixture',?,?,?,'published','2026-11-27','2026-11-27')",args:[id,id,a.key,JSON.stringify([a.key]),JSON.stringify(colors)]});
+ const get=(suffix,auth=cookie)=>m.catalog(new Request(origin+'/api/admin/katalog?'+suffix,{headers:{Cookie:auth}}));
+ assert.equal((await get('view=photos&id='+id+'&color=navy','')).status,401);
+ const r=await get('view=photos&id='+id+'&color=navy');assert.equal(r.status,200);assert.match(r.headers.get('cache-control'),/no-store/);
+ const data=await r.json();assert.equal(data.id,id);assert.equal(data.colorId,'navy');assert.deepEqual(data.photoKeys,[b.key,c.key]);assert.equal('history' in data,false);assert.equal('product' in data,false);
+ for(const suffix of ['', '&color=missing'])assert.equal((await get('view=photos&id='+id+suffix)).status,400);
+ const listed=await (await get('view=list')).json(),card=listed.products.find(p=>p.id===id);assert.deepEqual(card.photoKeys,[]);assert.ok(card.colorVariants.every(v=>!('photoKeys' in v)));
+ await db.execute({sql:'UPDATE products SET deleted_at=? WHERE id=?',args:['2026-11-27',id]});assert.equal((await get('view=photos&id='+id+'&color=navy')).status,404);
 });

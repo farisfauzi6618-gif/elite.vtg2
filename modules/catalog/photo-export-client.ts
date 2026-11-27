@@ -43,22 +43,23 @@ export async function preparePhotoExport(keys:readonly string[],name:string,{sig
  return files;
 }
 const unsupported='Browser ini belum mendukung berbagi seluruh foto. Buka halaman ini di Safari iPhone terbaru. Tidak ada file yang diunduh otomatis.';
-type ExportSession={reset:(notify?:boolean)=>void;prepare:(keys:readonly string[],name:string,adapter:ImageShareAdapter)=>Promise<void>;share:(adapter:ImageShareAdapter)=>Promise<void>};
+type ExportSession={reset:(notify?:boolean)=>void;prepare:(keys:readonly string[],name:string,adapter:ImageShareAdapter,loadKeys?:(signal:AbortSignal)=>Promise<readonly string[]>)=>Promise<void>;share:(adapter:ImageShareAdapter)=>Promise<void>};
 let active:ExportSession|undefined;
 export function createPhotoExportSession(changed:(value:PhotoExportState)=>void,fetchPhoto:typeof fetch=fetch){
  let state=idle(),files:File[]=[],controller:AbortController|undefined,revision=0,pending=false;
  const update=(value:PhotoExportState)=>{state=value;changed(value);};
  const session:ExportSession={
   reset(notify=true){revision++;controller?.abort();controller=undefined;files=[];pending=false;if(active===session)active=undefined;state=idle();if(notify)changed(state);},
-  async prepare(keys:readonly string[],name:string,adapter:ImageShareAdapter){
+  async prepare(keys:readonly string[],name:string,adapter:ImageShareAdapter,loadKeys?:(signal:AbortSignal)=>Promise<readonly string[]>){
    if(pending)return;
    if(active&&active!==session)active.reset();session.reset(false);active=session;
    if(!adapter.share||!adapter.canShare){update({...idle(),phase:'unsupported',message:unsupported});return;}
    let ordered:string[];try{ordered=exportPhotoKeys(keys);}catch(e){update({...idle(),phase:'error',message:(e as Error).message});return;}
-   if(!ordered.length)return;
+   if(!ordered.length&&!loadKeys)return;
    pending=true;controller=new AbortController();const token=revision;
    update({phase:'preparing',completed:0,total:ordered.length,message:''});
    try{
+    if(loadKeys){ordered=exportPhotoKeys(await loadKeys(controller.signal));if(token!==revision)return;if(!ordered.length)throw Error('Belum ada foto pada galeri ini.');update({phase:'preparing',completed:0,total:ordered.length,message:''});}
     const result=await preparePhotoExport(ordered,name,{signal:controller.signal,fetchPhoto,onProgress:(completed,total)=>{if(token===revision)update({phase:'preparing',completed,total,message:''});}});
     if(token!==revision)return;
     if(!adapter.canShare({files:result})){update({phase:'unsupported',completed:0,total:ordered.length,message:unsupported});return;}
