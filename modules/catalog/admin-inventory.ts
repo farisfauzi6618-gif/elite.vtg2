@@ -11,7 +11,7 @@ export function adminInventoryProducts(products:readonly Product[],{q='',status=
  const matching=products.filter(product=>{
   if(featuredOnly&&!product.isFeatured)return false;
   const text=searchText(product.name+' '+product.brand);
-  const exact=matchesProductCode(product.productCode,q);
+  const exact=matchesProductCode(product.productCode,q,product.legacyProductCode);
   if(exact===false||exact===null&&!words.every(word=>text.includes(word)))return false;
   return status==='all'||status==='trash'&&!!product.deletedAt||status==='draft'&&product.status==='draft'||status==='published'&&product.status==='published'&&totalStock(product)>0||status==='empty'&&product.status==='published'&&totalStock(product)===0||status==='hidden'&&isSold(product)&&product.soldHidden||status==='review'&&!CATEGORIES.includes(product.category);
  });

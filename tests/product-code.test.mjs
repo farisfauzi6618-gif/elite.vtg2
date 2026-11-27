@@ -4,7 +4,7 @@ await mkdir('.test-runtime',{recursive:true});const output=path.resolve('.test-r
 await build({stdin:{contents:"export * from './modules/catalog/product-code';export {instagramCaption} from './modules/catalog/instagram-caption';export {ProductCode} from './components/product-code';export {matchesProduct,publicProduct} from './modules/catalog/catalog-types';export {adminInventoryProducts} from './modules/catalog/admin-inventory';export {listingPage,listingRequest} from './modules/catalog/catalog-listing-page';export {createManualDraft} from './modules/catalog/catalog-service';export {getSqlClient} from './lib/database';export {readProduct,readProducts} from './modules/catalog/server';",resolveDir:process.cwd(),loader:'tsx'},bundle:true,platform:'node',format:'esm',jsx:'automatic',packages:'external',outfile:output,banner:{js:"import {createRequire} from 'node:module';const require=createRequire(import.meta.url);"},plugins:[{name:'next',setup(b){b.onResolve({filter:/^next\/(headers|navigation)$/},a=>({path:a.path+'.js',external:true}))}}]});
 const m=await import(pathToFileURL(output)),db=m.getSqlClient();
 // Seed history before release_0030, so the real migration's backfill is tested.
-await mkdir(dir+'/previous');for(const f of await readdir(new URL('../migrations/',import.meta.url)))if(f.endsWith('.sql')&&f!=='release_0030_product_codes.sql')await copyFile(new URL('../migrations/'+f,import.meta.url),dir+'/previous/'+f);
+await mkdir(dir+'/previous');for(const f of await readdir(new URL('../migrations/',import.meta.url)))if(f.endsWith('.sql')&&f!=='release_0030_product_codes.sql'&&f!=='release_0031_short_product_codes.sql')await copyFile(new URL('../migrations/'+f,import.meta.url),dir+'/previous/'+f);
 await migrate(db,pathToFileURL(dir+'/previous/'));
 async function seed(id,{qty=1,status='published',deleted=false}={}){
  await db.execute({sql:"INSERT INTO products(id,shortcode,instagram_url,name,brand,category,color,price,condition,status,deleted_at,created_at,updated_at) VALUES(?,?,'','Local Polo','EVINRUDE','Polo','Navy',200000,'Excellent',?,?,'2026-11-27','2026-11-27')",args:[id,id,status,deleted?'2026-11-27':null]});
@@ -21,8 +21,8 @@ test('migration gives existing available products deterministic unique codes, ex
  const codes=(await db.execute('SELECT public_code FROM products WHERE public_code IS NOT NULL')).rows.map(r=>r.public_code);assert.equal(new Set(codes).size,codes.length);
  const result=await migrate(db,new URL('../migrations/',import.meta.url));assert.deepEqual(result.pending,[]);
 });
-test('real new draft creation receives its permanent ID without issuing a code until stock is public and available',async()=>{
- const key=crypto.randomUUID(),first=await m.createManualDraft({draftId:key}),again=await m.createManualDraft({draftId:key});assert.equal(first.product.id,again.product.id);assert.equal(first.product.productCode,null);
+test('real new draft creation receives a permanent short code while legacy issuance still waits for availability',async()=>{
+ const key=crypto.randomUUID(),first=await m.createManualDraft({draftId:key}),again=await m.createManualDraft({draftId:key});assert.equal(first.product.id,again.product.id);assert.match(first.product.productCode,/^E[1-9][0-9]*$/);assert.equal(first.product.productCode,again.product.productCode);
  await db.execute({sql:'UPDATE size_groups SET qty=1 WHERE product_id=?',args:[first.product.id]});assert.equal((await row(first.product.id)).public_code,null);
  await db.execute({sql:"UPDATE products SET status='published' WHERE id=?",args:[first.product.id]});assert.equal((await row(first.product.id)).public_code,'EV-'+first.product.id.slice(0,8).toUpperCase());
 });

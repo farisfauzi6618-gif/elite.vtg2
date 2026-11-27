@@ -115,7 +115,7 @@ function CatalogContent({productId,initialProduct,initialColor,initialListing,re
   {!productId&&<>
    <section className="catalog-title"><h1>{archive?'Recently Sold':'Koleksi tersedia'}</h1><p className="muted">{archive?'Pilihan yang sudah menemukan pemilik baru.':'Pilihan terkurasi. Temukan yang cocok untuk Anda.'}</p>{archive&&<a className="text-button archive-back" href="/?availability=available">Lihat koleksi tersedia</a>}</section>
    {!archive&&<CatalogRewardNotice count={rewardCount}/>}
-   <div className="searchbox"><Search size={19}/><input aria-label="Cari barang, brand, model, atau kode" value={filters.q} onChange={event=>change('q',event.target.value)} placeholder="Cari barang, brand, atau kode EV-..."/>{filters.q&&<button aria-label="Hapus pencarian" className="icon-button" onClick={()=>change('q','')}><X size={18}/></button>}</div>
+   <div className="searchbox"><Search size={19}/><input aria-label="Cari barang, brand, model, atau kode" value={filters.q} onChange={event=>change('q',event.target.value)} placeholder="Cari barang, brand, atau kode E421"/>{filters.q&&<button aria-label="Hapus pencarian" className="icon-button" onClick={()=>change('q','')}><X size={18}/></button>}</div>
    <div className="filterbar">
     <CatalogFilters filters={filters} onChange={change} onReset={()=>resetFilters({...defaults,q:filters.q,sort:filters.sort})} sizes={availableFits} brands={brands} categories={taxonomy.categories} count={listingCount} active={active} loading={loading}/>
     {!archive&&<div className="sort-wrap"><Picker label="Urutkan barang" value={filters.sort} onChange={value=>change('sort',value)} options={[{value:'newest',label:'NEW ARRIVALS'},{value:'low',label:'Harga terendah'},{value:'high',label:'Harga tertinggi'}]}/></div>}
