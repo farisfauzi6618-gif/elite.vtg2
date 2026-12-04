@@ -33,3 +33,15 @@ test('cancelling the card aborts its in-flight metadata read',async()=>{
  const pending=m.loadAdminPhotoKeys('card',1,null,controller.signal,async(url,init)=>{requestSignal=init.signal;return new Promise((resolve,reject)=>init.signal.addEventListener('abort',()=>reject(init.signal.reason),{once:true}))});
  controller.abort();await assert.rejects(pending);assert.equal(requestSignal.aborted,true);
 });
+
+test('scheduled stock cards keep Copy IG Caption and its price option enabled; dirty data stays blocked',()=>{
+ const scheduled={...product,productCode:'E303',orderableAt:'2099-01-01T00:00:00Z'};
+ const html=renderToStaticMarkup(React.createElement(m.AdminProductActions,{product:scheduled}));
+ assert.match(html,/<button[^>]*>Copy IG Caption<\/button>/);
+ assert.doesNotMatch(html,/<button[^>]*disabled[^>]*>Copy IG Caption<\/button>/);
+ assert.doesNotMatch(html,/<input[^>]*disabled[^>]*type="checkbox"|<input[^>]*type="checkbox"[^>]*disabled/);
+ assert.match(m.instagramCaption(scheduled,{showPrice:true}),/Price: Rp200\.000/);
+ const blocked=renderToStaticMarkup(React.createElement(m.AdminProductActions,{product:scheduled,disabled:true}));
+ assert.match(blocked,/<button[^>]*disabled[^>]*>Copy IG Caption<\/button>/);
+ assert.match(blocked,/Simpan perubahan/);
+});

@@ -69,8 +69,10 @@ test('uses existing normalized public code and safely replaces only search CTA w
 test('unavailable, deleted and draft items cannot generate a misleading sales caption',()=>{
  for(const p of [{...product,status:'draft'},{...product,deletedAt:'2026-11-27'},{...product,groups:[{...group,qty:0}]}])assert.throws(()=>instagramCaption(p),/stok tersedia/);
 });
-test('scheduled item retains approved CTA without falsely claiming it is available now',()=>{
- assert.equal(instagramCaption({...product,orderableAt:'2099-01-01T00:00:00Z'}),expected);
+test('scheduled caption states the WIB opening time instead of inviting immediate checkout',()=>{
+ const text=instagramCaption({...product,orderableAt:'2099-01-01T00:00:00Z'});
+ assert.equal(text,expected.replace('Cek harga & stok, lalu langsung checkout di elitevtg.com','Pemesanan dibuka 1 Jan 2099, 07.00 WIB\nCek harga & stok di elitevtg.com'));
+ assert.doesNotMatch(text,/langsung checkout|Price:/);
 });
 test('price OFF is byte-for-byte identical by default and after an ON then OFF call',()=>{
  assert.equal(instagramCaption(product),expected);
@@ -113,10 +115,27 @@ test('missing or invalid active price fails clearly while copying without price 
  assert.throws(()=>instagramCaption(mixed,{showPrice:true}),/Harga aktif belum dapat dipastikan/);
  assert.doesNotMatch(instagramCaption(mixed),/Price:/);
 });
-test('scheduled prices are not advertised as eligible minima before ordering opens',()=>{
+test('scheduled caption supports price ON and OFF while preserving the opening time and saved product',()=>{
  const p={...product,orderableAt:'2099-01-01T00:00:00Z'};
- assert.throws(()=>instagramCaption(p,{showPrice:true}),/Harga aktif belum dapat dipastikan/);
- assert.equal(instagramCaption(p),expected);
+ const before=structuredClone(p),off=instagramCaption(p),on=instagramCaption(p,{showPrice:true});
+ assert.match(on,/Price: Rp215\.000\n/);
+ for(const text of [off,on]){assert.match(text,/Pemesanan dibuka 1 Jan 2099, 07\.00 WIB/);assert.match(text,/Cari kode: EV-1234ABCD/);assert.doesNotMatch(text,/langsung checkout/)}
+ assert.equal(on.replace('\n\nPrice: Rp215.000',''),off);assert.deepEqual(p,before);
+});
+test('scheduled multicolor caption keeps prices scoped to the chosen stocked active color',()=>{
+ const p={...product,orderableAt:'2099-01-01T00:00:00Z',colorVariants:[{id:'n',name:'Navy',active:true,price:300000},{id:'b',name:'Beige',active:true,price:400000},{id:'x',name:'Inactive',active:false,price:5000}],groups:[{...group,id:'n',colorVariantId:'n',price:null},{...group,id:'b',colorVariantId:'b',price:null},{...group,id:'x',colorVariantId:'x',price:null},{...group,id:'sold',qty:0,price:10000},{...group,id:'reserved',reservedQty:1,price:15000}]};
+ assert.match(instagramCaption(p,{showPrice:true}),/Price: Mulai dari Rp300\.000/);
+ assert.match(instagramCaption({...p,selectedColorVariantId:'b'},{showPrice:true}),/Price: Rp400\.000/);
+ assert.throws(()=>instagramCaption({...p,selectedColorVariantId:'x'},{showPrice:true}),/Pilihan warna/);
+});
+test('scheduling does not permit draft, trash, unknown stock, SOLD or fully reserved captions',()=>{
+ const scheduled={...product,orderableAt:'2099-01-01T00:00:00Z'};
+ for(const changes of [{status:'draft'},{deletedAt:'2026-12-04'},{groups:[{...group,qty:0}]},{groups:[{...group,qty:null}]},{groups:[{...group,reservedQty:1}]}])for(const showPrice of [false,true])assert.throws(()=>instagramCaption({...scheduled,...changes},{showPrice}),/stok tersedia/);
+ const invalid={...scheduled,price:null,groups:[{...group,price:null}]};
+ assert.throws(()=>instagramCaption(invalid,{showPrice:true}),/Harga aktif belum dapat dipastikan/);assert.match(instagramCaption(invalid),/Pemesanan dibuka/);
+});
+test('an elapsed schedule retains the approved immediate-order caption byte for byte',()=>{
+ for(const showPrice of [false,true])assert.equal(instagramCaption({...product,orderableAt:'2020-01-01T00:00:00Z'},{showPrice}),instagramCaption(product,{showPrice}));
 });
 test('price ON preserves safe missing-code CTA and all non-price metadata',()=>{
  const off=instagramCaption({...product,productCode:null});
