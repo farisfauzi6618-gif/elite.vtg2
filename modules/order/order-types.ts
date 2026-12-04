@@ -19,12 +19,14 @@ export function recipientAddress(o:Order){
 export function recipientText(o:Order){
  return [`ELITE.VTG · DETAIL PENERIMA ${o.id}`,"",`Nama: ${o.name}`,`No. HP: ${o.phone}`,"Alamat lengkap:",recipientAddress(o)].join("\n");
 }
-export function recipientMessage(o:Order){
+export function recipientMessage(o:Order,{copyAddress=false}:{copyAddress?:boolean}={}){
  const text=recipientText(o);
+ const address=recipientAddress(o);
+ const buttons=[...(text.length<=256?[[{text:"Salin detail penerima",copy_text:{text}}]]:[]),...(copyAddress&&address.length<=256?[[{text:"Salin alamat",copy_text:{text:address}}]]:[])];
  // Telegram entity offsets use UTF-16 units, matching JavaScript string lengths.
  // All recipient fields stay in one copyable block, even beyond the button limit.
  return {text,entities:[{type:"pre",offset:0,length:text.length}],
-  ...(text.length<=256?{reply_markup:{inline_keyboard:[[{text:"Salin detail penerima",copy_text:{text}}]]}}:{})};
+  ...(buttons.length?{reply_markup:{inline_keyboard:buttons}}:{})};
 }
 
 // A document caption is limited to 1024 characters. Keep all payment amounts;
