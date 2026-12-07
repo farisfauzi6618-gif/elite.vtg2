@@ -5,9 +5,10 @@ import {Dialog,DialogContent,DialogTitle,DialogDescription} from '@/components/u
 import {photoUrl} from '@/modules/catalog/photo-url';
 import type {CostPhotoCard,UnpricedUnit} from '@/modules/finance/photo-entry';
 import {explainFinanceIssue,partyLabel} from '@/modules/finance/language';
-import {Fields,Input,PartySelect,SplitFields,money,read,shares,submitForm,today,type Submit} from './client';
+import {Fields,Input,money,read,shares,submitForm,today,type Submit} from './client';
+import {CapitalFields} from './capital-fields';
 type Gallery={cards:CostPhotoCard[];hasMore:boolean;offset:number};
-type Preferences={owner:string;kakakBps:number};
+type Preferences={owner:string};
 function CostPhoto({card,large=false}:{card:CostPhotoCard;large?:boolean}){
  const [failed,setFailed]=useState(false);
  return card.photoKey&&!failed?<Image unoptimized src={photoUrl(card.photoKey,large?'cardSmall':'thumb')} alt={card.name+' · '+card.color+' · '+card.size} loading={large?'eager':'lazy'} decoding="async" width={large?480:240} height={large?600:300} onError={()=>setFailed(true)}/>:<span className="finance-photo-missing">Foto belum tersedia<br/><small>{card.color} · {card.size}</small></span>;
@@ -21,19 +22,19 @@ function PhotoCostForm({card,history,month,primary,prefs,busy,submit,onSaved}:{c
   try{
    const split=shares(f),owner=String(f.get('capitalOwner')),goNext=(event.nativeEvent as SubmitEvent).submitter?.getAttribute('value')==='next';
    const ok=await submit({op:'photoCost',groupId:card.groupId,quantity:history?selected.length:quantity,unitCost:Number(f.get('unitCost')),additionalCost:Number(f.get('additionalCost')),capitalOwner:owner,...split,acquiredOn:String(f.get('acquiredOn')),mode:history?'historical':'inventory',month,unitIds:history?selected:[],purchaseSource:String(f.get('purchaseSource')??'')});
-   if(ok)onSaved({owner,kakakBps:split.kakakBps},goNext);else setError('Belum tersimpan. Periksa pesan di halaman atau coba lagi; angka Anda tetap ada.');
+   if(ok)onSaved({owner},goNext);else setError('Belum tersimpan. Periksa pesan di halaman atau coba lagi; angka Anda tetap ada.');
   }finally{submitting.current=false;setLocalBusy(false)}
  }
  const denied=history&&(!primary||closed),canSave=!denied&&!loading&&(!history?card.unfilled>0:selected.length>0);
  return <form onSubmit={event=>void save(event)}><Fields busy={busy||localBusy}>
   <div className="finance-cost-identity"><CostPhoto key={card.photoKey} card={card} large/><div><h3>{card.name}</h3><p>{card.color} · {card.size}</p><small>{card.code}</small><p>{history?card.missingSold+' barang terjual belum ada modal':card.unfilled+' barang stok belum ada modal'}</p></div></div>
-  {prefs&&<p className="finance-help">Pilihan sebelumnya: modal dari {partyLabel(prefs.owner)}, Kakak {prefs.kakakBps/100}% / Adik {(10000-prefs.kakakBps)/100}%. Periksa atau ganti sebelum menyimpan.</p>}
+  {prefs&&<p className="finance-help">Pilihan sebelumnya: modal dari {partyLabel(prefs.owner)}. Periksa pemilik modal dan pembagian untung sebelum menyimpan.</p>}
   {history&&<div className="finance-history-picks"><h3>Pilih barang terjual yang modalnya sama</h3>{loading?<p role="status">Memuat barang terjual…</p>:units.map(u=><label className="finance-check" key={u.id}><input type="checkbox" checked={selected.includes(u.id)} disabled={denied} onChange={e=>setSelected(v=>e.target.checked?[...v,u.id]:v.filter(id=>id!==u.id))}/><span>{u.orderRef}<small>{new Date(u.soldAt).toLocaleDateString('id-ID',{timeZone:'Asia/Jakarta'})} · barang ke-{u.unitNo} · uang penjualan {money(u.revenue)}</small></span></label>)}{hasMore&&<p>Daftar dibatasi 200 barang. Setelah disimpan, barang yang tersisa dapat dilengkapi berikutnya.</p>}<p>{selected.length} barang dipilih. Pilih hanya yang biaya dan pemilik modalnya sama.</p></div>}
   {denied?<p role="alert" className="finance-alert">{!primary?'Modal barang yang sudah terjual hanya dapat diisi melalui akun pemilik utama.':'Bulan ini sudah ditutup. Pemilik utama perlu membuka ulang bulan sebelum melengkapi modalnya.'}</p>:<>
    <Input label="Sumber barang / beli dari siapa (boleh kosong)" name="purchaseSource" maxLength={120} placeholder="Contoh: Ali, Toko Jaya, atau @supplier"/><small>Nama penjual, toko, atau supplier. Jika belum tahu, boleh dikosongkan. Catat terpisah jika sumber barang berbeda.</small>
    <Input label="Modal beli per barang (Rp)" name="unitCost" type="number" min={0} required/>
    {!history&&<label>Jumlah barang dengan modal ini<input name="quantity" type="number" min="1" max={card.unfilled} required value={quantity} onChange={e=>setQuantity(Number(e.target.value))}/><small>Masih ada {card.unfilled} barang yang belum dicatat modalnya. Isi hanya jumlah dengan biaya dan pemilik yang sama.</small></label>}
-   <PartySelect defaultValue={prefs?.owner??''}/><SplitFields initial={prefs?.kakakBps}/>
+   <CapitalFields initialOwner={prefs?.owner??''}/>
    <details open={history}><summary>Biaya tambahan dan tanggal beli</summary><Input label="Biaya tambahan per barang (Rp)" name="additionalCost" type="number" min={0} defaultValue={0} required/><Input label="Tanggal beli" name="acquiredOn" type="date" required defaultValue={history?'':today()}/></details>
    <p className="finance-help">Semua nominal di atas untuk satu barang. Isi Rp0 hanya jika benar-benar tidak ada biaya.</p>
    <div className="finance-photo-actions"><button type="submit" name="saveAction" value="stay" disabled={!canSave}>Simpan modal</button><button type="submit" name="saveAction" value="next" disabled={!canSave}>Simpan &amp; Lanjut</button></div>

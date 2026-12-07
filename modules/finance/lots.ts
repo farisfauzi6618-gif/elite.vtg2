@@ -37,11 +37,13 @@ export async function saveLots(tx:Transaction,input:Extract<FinanceAction,{op:'l
  await statements(tx,batch);return {result:{lotIds:created},details:{...input,unitCostBasis:sum([input.unitCost,input.additionalCost])}};
 }
 export async function versionLots(tx:Transaction,input:Extract<FinanceAction,{op:'lotVersion'}>,actor:Actor,revision:number){
- bps(input.kakakBps,input.adikBps);const ids=[...new Set(input.lotIds)],batch:InStatement[]=[];
+ const hasSplit=input.kakakBps!==undefined||input.adikBps!==undefined;
+ if(hasSplit){if(input.kakakBps===undefined||input.adikBps===undefined)throw new AppError(400,'Isi kedua bagian untung atau pertahankan pembagian sebelumnya.');bps(input.kakakBps,input.adikBps)}
+ const ids=[...new Set(input.lotIds)],batch:InStatement[]=[];
  const current=await rows<LotVersion&{quantity:number;used:number}>(tx,`SELECT v.*,l.quantity,(SELECT COUNT(*) FROM finance_units u WHERE u.lot_id=l.id) AS used FROM finance_lots l JOIN finance_lot_versions v ON v.lot_id=l.id WHERE l.id IN (${ids.map(()=>'?').join(',')}) AND v.revision=(SELECT MAX(v2.revision) FROM finance_lot_versions v2 WHERE v2.lot_id=l.id)`,ids);
  for(const id of ids){const row=current.find(v=>v.lot_id===id);
   if(!row)throw new AppError(404,'Lot tidak ditemukan.');if(row.quantity<=row.used)throw new AppError(409,'Seluruh unit lot sudah mempunyai snapshot penjualan. Gunakan koreksi keuangan, bukan edit HPP historis.');
-  batch.push({sql:'INSERT INTO finance_lot_versions(id,lot_id,revision,unit_cost,additional_cost,capital_owner,kakak_bps,created_at,created_by,note) VALUES(?,?,?,?,?,?,?,?,?,?)',args:[randomUUID(),id,revision,input.unitCost??row.unit_cost,input.additionalCost??row.additional_cost,input.capitalOwner??row.capital_owner,input.kakakBps,Date.now(),actor.userId,input.note]});
+  batch.push({sql:'INSERT INTO finance_lot_versions(id,lot_id,revision,unit_cost,additional_cost,capital_owner,kakak_bps,created_at,created_by,note) VALUES(?,?,?,?,?,?,?,?,?,?)',args:[randomUUID(),id,revision,input.unitCost??row.unit_cost,input.additionalCost??row.additional_cost,input.capitalOwner??row.capital_owner,input.kakakBps??row.kakak_bps,Date.now(),actor.userId,input.note]});
  }
  await statements(tx,batch);return {result:{updated:ids.length},details:input};
 }

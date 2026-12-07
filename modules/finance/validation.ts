@@ -6,7 +6,7 @@ export const mappedLine=z.object({productId:id,groupId:id,quantity:z.number().in
 export const financeAction=z.discriminatedUnion('op',[
  z.object({...base,op:z.literal('photoCost'),groupId:id,quantity:z.number().int().min(1).max(100000),unitCost:amount,additionalCost:amount,capitalOwner:party,kakakBps:percent,adikBps:percent,acquiredOn:date,mode:z.enum(['inventory','historical']),month,unitIds:z.array(id).max(200),note:text.default(''),purchaseSource:text.max(120).optional()}).strict(),
  z.object({...base,op:z.literal('lot'),groupIds:z.array(id).min(1).max(100),quantity:z.number().int().min(1).max(100000),unitCost:amount,additionalCost:amount,capitalOwner:party,kakakBps:percent,adikBps:percent,acquiredOn:date,mode:z.enum(['inventory','historical']),note:text.default(''),purchaseSource:text.max(120).optional()}).strict(),
- z.object({...base,op:z.literal('lotVersion'),lotIds:z.array(id).min(1).max(100),unitCost:amount.optional(),additionalCost:amount.optional(),capitalOwner:party.optional(),kakakBps:percent,adikBps:percent,note:reason}).strict(),
+ z.object({...base,op:z.literal('lotVersion'),lotIds:z.array(id).min(1).max(100),unitCost:amount.optional(),additionalCost:amount.optional(),capitalOwner:party.optional(),kakakBps:percent.optional(),adikBps:percent.optional(),note:reason}).strict(),
  z.object({...base,op:z.literal('sync'),month}).strict(),
  z.object({...base,op:z.literal('mapSale'),saleId:id,lines:z.array(mappedLine).min(1).max(20),note:reason}).strict(),
  z.object({...base,op:z.literal('manualSale'),externalRef:text.min(3).max(120),stockHistoryId:id,productId:id,groupId:id,quantity:z.number().int().min(1).max(20),unitPrice:positive,soldOn:date,note:reason}).strict(),

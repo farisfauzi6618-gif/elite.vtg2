@@ -16,7 +16,7 @@ export async function financeCommand(actor:Actor,value:unknown){
   throw new AppError(400,field==='note'?'Isi catatan yang jelas. Untuk alasan perubahan data, gunakan minimal 8 karakter.':'Periksa '+(names[field]??'isian formulir')+'. Pastikan sudah diisi dengan benar.');
  }
  const input=parsed.data;
- try{if('kakakBps' in input)bps(input.kakakBps,input.adikBps);if('month' in input)monthRange(input.month);for(const key of ['spentOn','paidOn','soldOn','acquiredOn'] as const)if(key in input)dateMonth(String((input as unknown as Record<string,unknown>)[key]));}catch(error){throw new AppError(400,(error as Error).message);}
+ try{if('kakakBps' in input||'adikBps' in input){if(input.kakakBps===undefined||input.adikBps===undefined)throw Error('Isi kedua bagian untung atau pertahankan pembagian sebelumnya.');bps(input.kakakBps,input.adikBps);}if('month' in input)monthRange(input.month);for(const key of ['spentOn','paidOn','soldOn','acquiredOn'] as const)if(key in input)dateMonth(String((input as unknown as Record<string,unknown>)[key]));}catch(error){throw new AppError(400,(error as Error).message);}
  return mutate<unknown>(actor,input,async(tx,revision)=>{
   switch(input.op){
    case 'photoCost':return savePhotoCost(tx,input,actor,revision);

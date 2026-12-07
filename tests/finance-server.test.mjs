@@ -142,6 +142,21 @@ test('failed historical linking rolls back its new cost record, audit and revisi
 });
 
 async function recordedLots(group){const r=await m.GET(request(undefined,cookie,'https://elite.test','view=lots&groupId='+group));assert.equal(r.status,200);return (await r.json()).lots;}
+test('cost-only bulk edits preserve each original owner and split, including existing sale snapshots',async()=>{
+ const first=await seed(3),second=await seed(2),a=await lot(first,{capitalOwner:'KAKAK',kakakBps:7000,adikBps:3000}),b=await lot(second,{capitalOwner:'ADIK',kakakBps:2500,adikBps:7500});
+ await sale(first);await sync();const before=(await overview()).report.units;
+ await command({op:'lotVersion',lotIds:[a,b],unitCost:140000,note:'SIMULASI ubah nominal saja'});
+ const x=(await recordedLots(first.group))[0],y=(await recordedLots(second.group))[0];
+ assert.equal(x.unit_cost,140000);assert.equal(y.unit_cost,140000);assert.equal(x.capital_owner,'KAKAK');assert.equal(x.kakak_bps,7000);assert.equal(y.capital_owner,'ADIK');assert.equal(y.kakak_bps,2500);
+ assert.deepEqual((await overview()).report.units,before);
+});
+test('partial or invalid share edits fail atomically while explicit zero and custom shares remain supported',async()=>{
+ const p=await seed(2),id=await lot(p),base={op:'lotVersion',lotIds:[id],unitCost:120000,note:'SIMULASI periksa pembagian'};
+ for(const shares of [{kakakBps:3000},{adikBps:7000},{kakakBps:3000,adikBps:3000}])assert.equal((await m.POST(request({...base,...shares,requestId:randomUUID()}))).status,400);
+ assert.equal((await recordedLots(p.group))[0].unit_cost,100000);
+ await command({...base,kakakBps:0,adikBps:10000});assert.equal((await recordedLots(p.group))[0].kakak_bps,0);
+ await command({...base,kakakBps:6250,adikBps:3750});assert.equal((await recordedLots(p.group))[0].kakak_bps,6250);
+});
 test('short supplier names replace historical cost reasons and stay linked to the exact sold cost record',async()=>{
  const p=await seed(2);await sale(p);await sync();const unit=(await overview()).report.units[0],{note,...body}=photoCost(p,{mode:'historical',unitIds:[unit.id],purchaseSource:'  Ali  '});
  await command(body);const lots=await recordedLots(p.group);assert.equal(lots.length,1);assert.equal(lots[0].purchaseSource,'Ali');assert.equal(lots[0].legacyNote,'');assert.equal((await overview()).report.cogs,125000);assert.equal((await client.execute({sql:'SELECT qty FROM size_groups WHERE id=?',args:[p.group]})).rows[0].qty,1);
