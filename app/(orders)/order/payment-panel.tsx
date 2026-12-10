@@ -39,7 +39,7 @@ export function PaymentPanel({ order, payment, busy, onSelect, onAssetError, com
         <Button type="button" className="secondary" onClick={() => void copy(bank.accountNumber, "account")}>{copied === "account" ? <Check size={17} /> : <Copy size={17} />}{copied === "account" ? "Rekening tersalin" : "Salin nomor rekening"}</Button>
         <Button type="button" className="secondary" onClick={() => void copy(String(order.total), "amount")}>{copied === "amount" ? <Check size={17} /> : <Copy size={17} />}{copied === "amount" ? "Total tersalin" : "Salin total pembayaran"}</Button>
       </div>
-      <p className="payment-instruction">Transfer sesuai total pembayaran, lalu unggah bukti transfer. Periksa nama <b>{bank.accountHolder}</b> di aplikasi bank sebelum mengirim <b>{rupiah(order.total)}</b>.</p>
+      <p className="payment-instruction">Transfer sesuai total pembayaran, lalu kembali ke halaman ini dan kirim bukti pembayaran. Periksa nama <b>{bank.accountHolder}</b> di aplikasi bank sebelum mengirim <b>{rupiah(order.total)}</b>.</p>
     </> : <div className="notice error" role="alert">Transfer BCA sedang tidak tersedia. Pilih metode lain atau hubungi ELITE.VTG.</div>
     : qris && !qrisFailed ? <>
       <div className="qris-frame"><img src={qris.imageUrl} alt={`QRIS DANA ${qris.merchant}`} onError={failedAsset} /><span>{qris.merchant}</span></div>
@@ -60,7 +60,7 @@ export function PaymentPanel({ order, payment, busy, onSelect, onAssetError, com
         </Dialog.Root>
       </div>
       <a className="secondary link-button full" href={qris.imageUrl} download="QRIS-ELITE-VTG"><Download size={17} />Simpan QRIS</a>
-      <p className="payment-instruction">Pindai QRIS atau pilih gambar dari galeri. Periksa merchant <b>{qris.merchant}</b> dan masukkan tepat <b>{rupiah(order.total)}</b>, lalu unggah bukti pembayaran.</p>
+      <p className="payment-instruction">Pindai QRIS atau pilih gambar dari galeri. Periksa merchant <b>{qris.merchant}</b> dan masukkan tepat <b>{rupiah(order.total)}</b>, lalu kembali ke halaman ini dan kirim bukti pembayaran.</p>
     </> : <div className="notice error" role="alert">QRIS sedang tidak tersedia. Pilih transfer BCA atau hubungi ELITE.VTG.</div>}
     {copied && <p className="payment-copy-status" role="status">{copied === "account" ? "Nomor rekening berhasil disalin." : "Total pembayaran berhasil disalin."}</p>}
     {error && <p className="notice error" role="alert">{error}</p>}

@@ -1,6 +1,7 @@
 import {db} from '@/modules/catalog/server';
 import {currentCustomer} from '@/modules/catalog/customers';
 import {analyticsSession} from './server';
+import {isCheckoutFrictionReason,checkoutFrictionEvent} from './checkout-friction';
 export const CHECKOUT_STEPS=['checkout_viewed','recipient_info_completed','shipping_quote_success','shipping_option_selected','payment_method_selected'] as const;
 const ID=/^[a-f0-9-]{36}$/;
 type Context={id:string;visitor_id:string;user_id:string|null;traffic_source:string;utm_source:string|null;utm_medium:string|null;utm_campaign:string|null;utm_content:string|null};
@@ -22,6 +23,16 @@ export async function checkoutProgress(request:Request,value:Record<string,unkno
  // Always write the view first. Retries/refreshes cannot create another view or
  // overwrite the original attribution, account kind, device or entry method.
  for(const step of new Set(['checkout_viewed',...value.steps]))await write({...s,user_id:customer?.id??null},reserve?'reserve_'+String(step):String(step),id,entry,actor,device);
+}
+export async function checkoutFriction(request:Request,value:Record<string,unknown>){
+ const s=await analyticsSession(request),id=value.checkoutId;
+ if(!s)return false;
+ if(typeof id!=='string'||!ID.test(id)||!isCheckoutFrictionReason(value.reason)||!['normal','reserve'].includes(String(value.flow)))return;
+ const reserve=value.flow==='reserve';
+ // Require a real view from this session. No new identity or field data is stored.
+ const view=await db().prepare('SELECT user_id,checkout_entry,checkout_actor,device_class FROM analytics_events WHERE checkout_id=? AND session_id=? AND event_name=? LIMIT 1').bind(id,s.id,reserve?'reserve_checkout_viewed':'checkout_viewed').first<{user_id:string|null;checkout_entry:string;checkout_actor:string;device_class:string}>();
+ if(!view)return;
+ await write({...s,user_id:view.user_id},checkoutFrictionEvent(value.reason,reserve),id,view.checkout_entry,view.checkout_actor,view.device_class);
 }
 export async function checkoutOrderSubmitted(request:Request,orderId:string){
  const o=await db().prepare('SELECT catalog_checkout_id,customer_id FROM orders WHERE id=?').bind(orderId).first<{catalog_checkout_id:string|null;customer_id:string|null}>();if(!o)return;

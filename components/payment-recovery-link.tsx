@@ -19,8 +19,9 @@ export function PaymentRecoveryLink({invoice,disabled=false}:{invoice:string;dis
   finally{setBusy(false)}
  }
  return <aside className="payment-recovery-link" aria-label="Simpan akses pembayaran">
-  <Button type="button" className="text-button" disabled={disabled||busy} onClick={()=>void save()}>{copied?<Check size={16}/>:<Copy size={16}/>} {busy?'Menyiapkan tautan…':copied?'Tautan pembayaran tersalin':'Salin tautan pembayaran'}</Button>
-  <small>Simpan untuk melanjutkan di perangkat lain. Tautan ini bersifat pribadi dan berlaku sampai 7 hari sejak invoice dibuat.</small>
+  <p className="payment-recovery-title"><b>Simpan akses sebelum membuka aplikasi bank</b></p>
+  <Button type="button" className="secondary full" disabled={disabled||busy} onClick={()=>void save()}>{copied?<Check size={16}/>:<Copy size={16}/>} {busy?'Menyiapkan tautan…':copied?'Tautan pembayaran tersalin':'Salin tautan pembayaran'}</Button>
+  <small>Simpan tautan pribadi ini agar bisa kembali mengirim bukti, termasuk saat membuka browser lain. Berlaku sampai 7 hari sejak invoice dibuat. Jangan dibagikan.</small>
   {copied&&<p role="status">Tautan tersalin. Simpan sebelum meninggalkan halaman pembayaran.</p>}
   {manual&&<label>Tekan lama tautan untuk menyalin<input readOnly value={manual} onFocus={e=>e.currentTarget.select()} aria-label="Tautan pembayaran pribadi"/></label>}
   {error&&<p className="field-error" role="alert">{error}</p>}

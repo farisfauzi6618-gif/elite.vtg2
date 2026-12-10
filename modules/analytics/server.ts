@@ -29,6 +29,7 @@ export async function event(s:Session|null,name:string,key:string,v:Detail={},pr
 }
 export async function collect(r:Request,v:Record<string,unknown>){
  if(v.event==='checkout_progress')return (await import('./checkout-flow')).checkoutProgress(r,v);
+ if(v.event==='checkout_friction')return (await import('./checkout-flow')).checkoutFriction(r,v);
  const s=await analyticsSession(r);if(!s)return false;
  if(v.event==='wishlist_saved'){
   const productId=v.productId;

@@ -132,3 +132,21 @@ test('Website Analytics ranks wishlist interest by distinct browsers in the sele
  assert.equal((await report('range=7d&page=0')).status,400);
  assert.deepEqual((await (await report('range=7d&page=2')).json()).products,[]);
 });
+
+test('checkout friction verifies viewed session/flow, dedupes across retries and discards private field contents',async()=>{
+ await seedProduct();const cookie=await visit(),payload={lines:[{productId:'p',groupId:'g-p',quantity:1}]};await m.checkoutPost(req(payload,cookie,'/api/checkout'));const checkoutId=(await client.execute('SELECT id FROM catalog_checkouts')).rows[0].id;
+ const progress={event:'checkout_progress',checkoutId,flow:'normal',entry:'buy_now',steps:['checkout_viewed']},friction={event:'checkout_friction',checkoutId,flow:'normal',reason:'validation_phone',phone:'DO_NOT_STORE_PHONE',address:'DO_NOT_STORE_ADDRESS',url:'DO_NOT_STORE_CAPABILITY'};
+ await m.collectPost(req(friction,cookie));assert.equal((await rows('checkout_blocked_validation_phone')).length,0);
+ await m.collectPost(req(progress,cookie));for(let i=0;i<3;i++)await m.collectPost(req(friction,cookie));
+ const saved=await rows('checkout_blocked_validation_phone');assert.equal(saved.length,1);assert.equal(saved[0].checkout_id,checkoutId);assert.ok(!JSON.stringify(saved).includes('DO_NOT_STORE'));
+ await m.collectPost(req({...friction,reason:'DO_NOT_STORE_PHONE'},cookie));await m.collectPost(req({...friction,flow:'reserve'},cookie));await m.collectPost(req({...friction,checkoutId:crypto.randomUUID()},cookie));await m.collectPost(req(friction,await visit()));
+ assert.equal((await rows('checkout_blocked_validation_phone')).length,1);assert.equal((await rows('reserve_checkout_blocked_validation_phone')).length,0);
+ const report=await m.analyticsReport(new URLSearchParams({range:'today',view:'overview'}));assert.deepEqual(report.checkoutFriction,[{name:'checkout_blocked_validation_phone',count:1}]);assert.equal(report.checkoutFlow.stages[0].count,1);assert.equal(report.funnel.find(s=>s.key==='checkout_started').count,1);assert.equal(report.errors.length,0);
+});
+
+test('Reserve friction stays separate from normal cohort and technical errors',async()=>{
+ await seedProduct();const cookie=await visit();await m.checkoutPost(req({mode:'reserve',lines:[{productId:'p',groupId:'g-p',quantity:1}]},cookie,'/api/checkout'));const checkoutId=(await client.execute('SELECT id FROM catalog_checkouts')).rows[0].id;
+ await m.collectPost(req({event:'checkout_progress',checkoutId,flow:'reserve',steps:['checkout_viewed']},cookie));
+ for(let i=0;i<2;i++)await m.collectPost(req({event:'checkout_friction',checkoutId,flow:'reserve',reason:'shipping_quote_timeout'},cookie));
+ const report=await m.analyticsReport(new URLSearchParams({range:'today',view:'overview'}));assert.deepEqual(report.checkoutFriction,[{name:'reserve_checkout_blocked_shipping_quote_timeout',count:1}]);assert.equal(report.checkoutFlow.stages[0].count,0);assert.equal(report.reserveFlow.stages[0].count,1);assert.equal(report.errors.length,0);
+});

@@ -46,3 +46,10 @@ body:has([data-section="order"]) [aria-invalid="true"]{border-color:#963e32}
  body:has([data-section="order"]) .main-panel form>label,body:has([data-section="order"]) .main-panel .destination-field{margin-bottom:16px}
  .checkout-products li>span{font-size:12px}.checkout-products img{width:46px;flex-basis:46px;height:60px}
 }
+
+/* Keep payment recovery next to the amount, before leaving for a bank app. */
+.payment-recovery-link{border:1px solid #d7dfe5;border-radius:8px;background:#f4f7f9;padding:14px;margin:16px 0 22px}
+.payment-recovery-link .payment-recovery-title{margin:0 0 10px;font-size:13px}
+.payment-recovery-link small{display:block;margin-top:9px;font-size:12px;line-height:1.55}
+.payment-return-note{font-size:13px;line-height:1.6;margin:18px 0 12px}
+.pending-proof-shortcut{margin-bottom:14px;min-height:44px}
