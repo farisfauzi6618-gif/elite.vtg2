@@ -1,9 +1,23 @@
 'use client';
 import {useEffect,useState} from 'react';
+import type {PublicCampaign} from '@/modules/order/campaign';
 import './campaign.css';
-export function CampaignBanner({campaign}:{campaign:{enabled?:boolean;active:boolean;startsAt:number|null;endsAt:number|null}}){
- const [now,setNow]=useState(()=>Date.now());
- useEffect(()=>{const boundary=now<(campaign.startsAt??0)?campaign.startsAt:campaign.endsAt;if(!boundary||boundary<=now)return;const timer=setTimeout(()=>setNow(Date.now()),Math.min(2147483647,boundary-now+1));return()=>clearTimeout(timer)},[now,campaign.startsAt,campaign.endsAt]);
- if(!(campaign.enabled??campaign.active)||campaign.startsAt==null||campaign.endsAt==null||now<campaign.startsAt||now>=campaign.endsAt)return null;
- return <aside className="elite-campaign-banner" aria-label="ELITE 12.12 Website Exclusive"><span className="elite-campaign-eyebrow">ELITE 12.12 · WEBSITE EXCLUSIVE</span><h2>12% OFF</h2><p>MAX. Rp50.000 <span>· NO MINIMUM SPEND</span></p><p className="elite-campaign-period">{new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',timeZone:'Asia/Jakarta'}).format(campaign.startsAt)}–{new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'Asia/Jakarta'}).format(campaign.endsAt-1)} · WIB</p><small>Otomatis untuk produk pilihan. Maks. Rp50.000 per transaksi, 1x per pelanggan. Penawaran terbaik dipilih tanpa digabung.</small><a href="#catalog">Explore the collection</a></aside>;
+
+// Two date-boundary timers at most; no polling or per-card requests.
+export function useCampaignWindow(campaign:PublicCampaign|null|undefined,asOf?:string){
+ const [clock,setClock]=useState(()=>Date.parse(asOf??'')||Date.now());
+ const now=Math.max(clock,Date.parse(asOf??'')||0),enabled=campaign?.enabled??campaign?.active??false;
+ const startsAt=campaign?.startsAt,endsAt=campaign?.endsAt;
+ useEffect(()=>{
+  if(!enabled||startsAt==null||endsAt==null)return;
+  const boundary=now<startsAt?startsAt:now<endsAt?endsAt:null;
+  if(boundary==null)return;
+  const timer=setTimeout(()=>setClock(Date.now()),Math.max(1,Math.min(2147483647,boundary-Date.now()+1)));
+  return()=>clearTimeout(timer);
+ },[now,enabled,startsAt,endsAt]);
+ return {now,active:enabled&&startsAt!=null&&endsAt!=null&&now>=startsAt&&now<endsAt};
+}
+export function CampaignBanner({campaign,asOf}:{campaign:PublicCampaign;asOf?:string}){
+ const {active}=useCampaignWindow(campaign,asOf);if(!active)return null;
+ return <aside className="elite-campaign-banner" aria-label="ELITE 12.12"><span className="elite-campaign-eyebrow">ELITE 12.12</span><h2>12% OFF</h2><p className="elite-campaign-cap">(Max 50.000)</p><div className="elite-campaign-terms"><p>Tanpa minimal pembelian</p><p>1 kali untuk 1 pelanggan</p></div></aside>;
 }

@@ -8,7 +8,15 @@ export async function campaignConfig(reader:Reader=db().client):Promise<Campaign
  try{const r=(await reader.execute({sql:'SELECT enabled,starts_at,ends_at,revision FROM website_campaigns WHERE id=?',args:[CAMPAIGN_ID]})).rows[0];return r?{enabled:!!r.enabled,startsAt:Number(r.starts_at),endsAt:Number(r.ends_at),revision:Number(r.revision)}:null;}
  catch(e){if(e instanceof Error&&/no such table.*website_campaigns/i.test(e.message))return null;throw e;}
 }
-export async function publicCampaign(){const c=await campaignConfig();return {enabled:c?.enabled??false,active:campaignActive(c),startsAt:c?.startsAt??null,endsAt:c?.endsAt??null};}
+export async function publicCampaign(productIds?:string[],knownConfig?:CampaignConfig|null){
+ const c=knownConfig===undefined?await campaignConfig():knownConfig;
+ const schedule={enabled:c?.enabled??false,active:campaignActive(c),startsAt:c?.startsAt??null,endsAt:c?.endsAt??null};
+ if(!productIds)return schedule;
+ // IDs come from the already-public listing, not an unbounded public exclusion list.
+ const ids=[...new Set(productIds)].slice(0,100);
+ const excluded=c?.enabled&&Date.now()<c.endsAt&&ids.length?(await db().client.execute({sql:`SELECT product_id FROM website_campaign_exclusions WHERE campaign_id=? AND product_id IN (${ids.map(()=>'?').join(',')})`,args:[CAMPAIGN_ID,...ids]})).rows.map(r=>String(r.product_id)):[];
+ return {...schedule,excludedProductIds:excluded};
+}
 export async function campaignKeys(customerId:string|null,phone:unknown){
  const n=normalizedCampaignPhone(phone),keys:string[]=[];
  if(n)keys.push(await hash(CAMPAIGN_ID+':phone:'+n));

@@ -5,6 +5,10 @@ export const CAMPAIGN_LABEL='ELITE 12.12 Discount';
 export const CAMPAIGN_START=Date.parse('2026-12-12T00:00:00+07:00');
 export const CAMPAIGN_END=Date.parse('2026-12-15T00:00:00+07:00');
 export type CampaignConfig={enabled:boolean;startsAt:number;endsAt:number;revision:number};
+export type PublicCampaign={enabled?:boolean;active:boolean;startsAt:number|null;endsAt:number|null;excludedProductIds?:string[]};
+export function campaignDisplayVersion(c:CampaignConfig|null,now=Date.now()){
+ return c?[c.revision,Number(c.enabled),c.startsAt,c.endsAt,Number(campaignActive(c,now))].join(':'):'off';
+}
 export type CampaignState={active:boolean;eligible:boolean;reason:string|null;endsAt:number};
 export const campaignActive=(c:CampaignConfig|null,now=Date.now())=>!!c?.enabled&&now>=c.startsAt&&now<c.endsAt;
 export function normalizedCampaignPhone(value:unknown){

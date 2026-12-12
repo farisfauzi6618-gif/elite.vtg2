@@ -1,5 +1,6 @@
 'use client';
 import {brandLabel} from '@/modules/catalog/brands';
+import type {PublicCampaign} from '@/modules/order/campaign';
 import {ProductPrice} from './product-price';
 import {useState} from 'react';
 import {productColorSelection} from '@/modules/catalog/color-variants';
@@ -10,7 +11,7 @@ import {photoUrl,publicPhotoUrl} from '@/modules/catalog/photo-url';
 import {isNewArrival} from '@/modules/catalog/new-arrivals';
 import {orderingLocked,scheduleLabel} from '@/modules/catalog/product-schedule';
 import {type Product, availableGroups, FITS,isSold,isReserved} from '@/modules/catalog/catalog-types';
-export function ProductCard({product:parent, onNavigate,now=Date.now()}: {now?:number;product: Product; onNavigate: () => void}) {
+export function ProductCard({product:parent, onNavigate,campaign,campaignNow,now=Date.now()}: {campaign?:PublicCampaign|null;campaignNow?:number;now?:number;product: Product; onNavigate: () => void}) {
   const [color,setColor]=useState<string|null>(null);
   const [showAllColors,setShowAllColors]=useState(false);
   const selection=productColorSelection(parent,color);
@@ -37,7 +38,7 @@ export function ProductCard({product:parent, onNavigate,now=Date.now()}: {now?:n
           <p className="product-card-size">Size {sizes.length ? sizes.join(' / ') : 'belum tercantum'}</p>
         </div>
         <h2>{product.name}</h2>
-        <ProductPrice product={product}/>
+        <ProductPrice product={product} campaign={campaign} now={Math.max(now,campaignNow??now)}/>
         <p className="product-card-condition" aria-label={'Kondisi: ' + condition}>{condition}</p>
       {!sold&&orderingLocked(product,now)&&<p className="product-card-schedule">Buka {scheduleLabel(product.orderableAt!)}</p>}</div>;
   const shownColors=showAllColors?selection.colors:selection.colors.slice(0,4);
