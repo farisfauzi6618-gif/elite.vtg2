@@ -1,3 +1,5 @@
+import {CAMPAIGN_ID,campaignOffers} from './campaign';
+import {campaignContext,saveCampaignClaim,storedCampaignQuote} from './campaign-server';
 import {protectionFields} from './shipping-protection';
 import {legacyProtection,protectionGoodsValue,type ProtectionConfig,type ProtectionFields} from './shipping-protection-types';
 import type {ShippingQuote} from './shipping-types';
@@ -35,16 +37,18 @@ export async function purchasePromotion(cookie:string|null,knownCustomer?:Awaite
 }
 export async function purchaseRewardInTransaction(
  tx:Transaction,customer:{id:string}|null,orderId:string,subtotal:number,lines:CheckoutLine[]|undefined,
- choice:string,blockReservedFirst=true
+ choice:string,blockReservedFirst=true,phone?:string
 ){
  let state:PurchasePromotion={state:'guest',percent:5};
  if(customer){
   await expireUnpaidClaim(tx,customer.id);
   state=await promotion(tx,customer.id);
-  if(blockReservedFirst&&state.state==='reserved'&&state.orderId!==orderId&&(choice==='auto'||choice===FIRST_REWARD_ID))throw new AppError(409,'Diskon 5% sudah ada pada invoice yang belum selesai. Klik “Lanjutkan pesanan diskon”, atau batalkan invoice itu jika belum dibayar.');
+  if(blockReservedFirst&&state.state==='reserved'&&state.orderId!==orderId&&(choice==='auto'||choice===FIRST_REWARD_ID)&&!await campaignContext(tx,customer.id,phone,orderId))throw new AppError(409,'Diskon 5% sudah ada pada invoice yang belum selesai. Klik “Lanjutkan pesanan diskon”, atau batalkan invoice itu jika belum dibayar.');
  }
- const pricedLines=lines?await rewardLines(tx,lines):[{productId:null,category:null,amount:subtotal}],rules=customer?await rewardRules(tx,customer.id,state,orderId):[],quote=priceRewards(pricedLines,rules,choice,!!customer);
- if(quote.subtotal!==subtotal)throw new AppError(409,'Harga barang berubah. Pilih kembali barang dari katalog.');
+ const pricedLines=lines?await rewardLines(tx,lines):[{productId:null,category:null,amount:subtotal}],rules=customer?await rewardRules(tx,customer.id,state,orderId):[];
+ const campaign=lines?await campaignContext(tx,customer?.id??null,phone,orderId):null;
+ const quote=campaign?campaignOffers(pricedLines,rules,campaign.eligible,campaign.excluded,!!customer):priceRewards(pricedLines,rules,choice,!!customer);
+ if(pricedLines.reduce((sum,l)=>sum+l.amount,0)!==subtotal)throw new AppError(409,'Harga barang berubah. Pilih kembali barang dari katalog.');
  return quote;
 }
 
@@ -55,6 +59,7 @@ export async function releasePurchaseRewardClaim(tx:Transaction,orderId:string){
 
 export async function savePurchaseRewardClaim(tx:Transaction,orderId:string,customerId:string|null,voucherId:string|null){
  await releasePurchaseRewardClaim(tx,orderId);
+ if(voucherId===CAMPAIGN_ID){const order=(await tx.execute({sql:'SELECT id,phone,customer_id FROM orders WHERE id=?',args:[orderId]})).rows[0];if(!order)throw new AppError(409,'Invoice belum tersedia.');await saveCampaignClaim(tx,order as unknown as Order);return;}
  if(!customerId||!voucherId)return;
  if(voucherId===FIRST_REWARD_ID){
   await tx.execute({sql:'INSERT INTO first_purchase_discounts(customer_id,order_id) VALUES(?,?)',args:[customerId,orderId]});
@@ -63,10 +68,10 @@ export async function savePurchaseRewardClaim(tx:Transaction,orderId:string,cust
  }
 }
 export type DiscountPricing={customerId:string|null;subtotal:number;discount:number;net:number;voucherId:string|null;voucherLabel:string|null}&ProtectionFields;
-export async function persistPurchase(request:Request,existing:Order|null,orderId:string,subtotal:number,lines:CheckoutLine[]|undefined,statement:(pricing:DiscountPricing)=>{sql:string;args:InValue[]},selectedReward?:unknown,protection?:{quote:ShippingQuote;policy:ProtectionConfig},expectedReward?:{discount:number;voucherId:string}) {
+export async function persistPurchase(request:Request,existing:Order|null,orderId:string,subtotal:number,lines:CheckoutLine[]|undefined,statement:(pricing:DiscountPricing)=>{sql:string;args:InValue[]},selectedReward?:unknown,protection?:{quote:ShippingQuote;policy:ProtectionConfig},expectedReward?:{discount:number;voucherId:string},phone?:string) {
  const customer=await currentCustomer(request.headers.get('cookie'));
  let choice:string;try{choice=rewardChoice(selectedReward)}catch{throw new AppError(400,'Pilihan reward tidak valid.')}
- if(existing?.discount_amount&&existing.customer_id!==customer?.id)throw new AppError(409,'Masuk kembali ke akun yang digunakan untuk invoice diskon ini sebelum mengubahnya.');
+ if(existing?.discount_amount&&existing.customer_id!== (customer?.id??null))throw new AppError(409,'Masuk kembali ke akun yang digunakan untuk invoice diskon ini sebelum mengubahnya.');
  const tx=await db().client.transaction('write');
  try{
   // Recheck stock, price and release time under the same lock as invoice creation.
@@ -75,12 +80,14 @@ export async function persistPurchase(request:Request,existing:Order|null,orderI
    if(!row||row.status!=='published'||Number(row.qty)<line.quantity||Number(row.group_price??row.price)!==line.unitPrice)throw new AppError(409,'Stok atau harga berubah. Pilih kembali di katalog.');
    if(orderingLocked({orderableAt:row.orderable_at as string|null}))throw new AppError(409,'Pemesanan dibuka '+scheduleLabel(String(row.orderable_at))+'.');
   }
-  const quote=await purchaseRewardInTransaction(tx,customer,orderId,subtotal,lines,choice);
+  if(existing?.discount_voucher_id===CAMPAIGN_ID&&phone!==existing.phone)throw new AppError(409,'Nomor WhatsApp invoice promo sudah tersimpan. Hubungi ELITE jika perlu koreksi.');
+  if(existing?.discount_voucher_id===CAMPAIGN_ID&&JSON.stringify(lines??[])!==existing.catalog_items_json)throw new AppError(409,'Pilihan invoice promo sudah tersimpan. Batalkan invoice yang belum dibayar untuk mengganti barang.');
+  const quote=existing?.discount_voucher_id===CAMPAIGN_ID?storedCampaignQuote(existing,!!customer):await purchaseRewardInTransaction(tx,customer,orderId,subtotal,lines,choice,true,phone);
   if(expectedReward&&(quote.discount!==expectedReward.discount||quote.selected?.id!==expectedReward.voucherId)){
    throw new AppError(409,'Diskon berubah. Pastikan Anda masuk dengan akun yang sama, lalu periksa ringkasan sebelum melanjutkan.');
   }
-  const protectedPrice=protection?protectionFields(protection.quote,protectionGoodsValue(subtotal,subtotal-quote.discount,protection.quote.protection?.valueBasis),protection.policy,existing):legacyProtection;
-  const pricing={...protectedPrice,customerId:customer?.id??null,subtotal,discount:quote.discount,net:subtotal-quote.discount,voucherId:quote.selected?.id??null,voucherLabel:quote.selected?.label??null};
+  const protectedPrice=protection?protectionFields(protection.quote,protectionGoodsValue(quote.subtotal,quote.net,protection.quote.protection?.valueBasis),protection.policy,existing):legacyProtection;
+  const pricing={...protectedPrice,customerId:customer?.id??null,subtotal:quote.subtotal,discount:quote.discount,net:quote.net,voucherId:quote.selected?.id??null,voucherLabel:quote.selected?.label??null};
   const saved=await tx.execute(statement(pricing));
   if(saved.rowsAffected!==1)throw new AppError(409,'Pesanan berubah dari tab lain. Muat ulang halaman sebelum melanjutkan.');
   await savePurchaseRewardClaim(tx,orderId,pricing.customerId,pricing.voucherId);

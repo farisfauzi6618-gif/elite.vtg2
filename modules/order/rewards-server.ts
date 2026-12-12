@@ -1,5 +1,7 @@
+import {campaignOffers,CAMPAIGN_ID} from './campaign';
+import {campaignContext,storedCampaignQuote} from './campaign-server';
 import {FIRST_PURCHASE_MAX_DISCOUNT} from './first-purchase';
-import {activeColorSql,colorPriceSql} from '@/modules/catalog/color-variants';
+import {activeColorSql,colorPriceSql,regularColorPriceSql} from '@/modules/catalog/color-variants';
 import {reservedQuantitySql} from '@/modules/catalog/reserve-inventory';
 import type {Transaction} from '@libsql/client';
 import {db,AppError} from './order-server';
@@ -29,17 +31,18 @@ export function priceRewards(lines:RewardLine[],rules:RewardRule[],choice='auto'
  const discount=selected?.discount??0;return {subtotal,discount,net:subtotal-discount,selected,options,loggedIn,personalPrice:null};
 }
 export async function rewardLines(tx:SqlReader,lines:CheckoutLine[]):Promise<RewardLine[]> {
- const result:RewardLine[]=[];for(const line of lines){const p=(await tx.execute({sql:'SELECT category FROM products WHERE id=?',args:[line.productId]})).rows[0];result.push({productId:line.productId,category:p?String(p.category):null,amount:line.unitPrice*line.quantity});}return result;
+ const result:RewardLine[]=[];for(const line of lines){const p=(await tx.execute({sql:`SELECT p.category,${regularColorPriceSql('g','p')} AS regular_price FROM products p JOIN size_groups g ON g.product_id=p.id WHERE p.id=? AND g.id=?`,args:[line.productId,line.groupId]})).rows[0];result.push({productId:line.productId,category:p?String(p.category):null,amount:line.unitPrice*line.quantity,regularAmount:p?Number(p.regular_price)*line.quantity:line.unitPrice*line.quantity});}return result;
 }
 export async function availableRewardCount(cookie:string|null,state:PurchasePromotion,knownCustomer?:Awaited<ReturnType<typeof currentCustomer>>){const customer=knownCustomer===undefined?await currentCustomer(cookie):knownCustomer;return customer?(await rewardRules(db().client,customer.id,state)).length:0;}
 export async function previewRewards(request:Request,input:any,trustedCheckout?:CatalogQuote):Promise<RewardQuote> {
- if(!input||typeof input!=='object'||Array.isArray(input)||!['cart','product','checkout','manual'].includes(input.context)||Object.keys(input).some(k=>!['context','lines','productId','catalogToken','itemAmount','choice','variantId'].includes(k)))throw new AppError(400,'Permintaan reward tidak valid.');
+ if(!input||typeof input!=='object'||Array.isArray(input)||!['cart','product','checkout','manual'].includes(input.context)||Object.keys(input).some(k=>!['context','lines','productId','catalogToken','itemAmount','choice','variantId','phone'].includes(k)))throw new AppError(400,'Permintaan reward tidak valid.');
  if(input.variantId!=null&&(input.context!=='product'||typeof input.variantId!=='string'||!/^[A-Za-z0-9_-]{1,100}$/.test(input.variantId)))throw new AppError(400,'Warna tidak valid.');
  let choice:string;try{choice=rewardChoice(input.choice)}catch{throw new AppError(400,'Pilihan reward tidak valid.')}
  const cookie=request.headers.get('cookie'),state=await purchasePromotion(cookie),customer=await currentCustomer(cookie);
  // Only the capability-protected current invoice can reuse its own reservation.
- let orderId:string|undefined;
- const {myOrder}=await import('./order-server');try{const o=await myOrder(request);if(o.status==='awaiting_proof'&&o.customer_id===customer?.id&&(input.context==='manual'&&!o.catalog_checkout_id||input.context==='checkout'&&o.catalog_token===input.catalogToken))orderId=o.id;}catch(e){if(!(e instanceof AppError)||e.status!==404)throw e;}
+ let orderId:string|undefined;let currentInvoice:import('./order-types').Order|undefined;
+ const {myOrder}=await import('./order-server');try{const o=await myOrder(request);if(o.status==='awaiting_proof'&&(o.customer_id??null)===(customer?.id??null)&&(input.context==='manual'&&!o.catalog_checkout_id||input.context==='checkout'&&o.catalog_token===input.catalogToken)){orderId=o.id;currentInvoice=o;}}catch(e){if(!(e instanceof AppError)||e.status!==404)throw e;}
+ if(currentInvoice?.discount_voucher_id===CAMPAIGN_ID)return storedCampaignQuote(currentInvoice,!!customer);
  const checkout=input.context==='checkout'?(trustedCheckout??await catalogQuote(input.catalogToken)):null;
  const tx=await db().client.transaction('read');
  try{
@@ -50,20 +53,23 @@ export async function previewRewards(request:Request,input:any,trustedCheckout?:
    if(typeof input.productId!=='string'||input.productId.length>100)throw new AppError(400,'Produk tidak valid.');
    const p=(await tx.execute({sql:"SELECT * FROM products WHERE id=? AND status='published'",args:[input.productId]})).rows[0];if(!p)throw new AppError(404,'Produk belum tersedia.');
    if(input.variantId&&!JSON.parse(String(p.color_variants??'[]')).some((v:any)=>v.id===input.variantId&&v.active===true))throw new AppError(404,'Warna belum tersedia.');
-   const groups=(await tx.execute({sql:`SELECT g.qty-${reservedQuantitySql('g')} AS qty,${colorPriceSql('g','p')} AS price FROM size_groups g JOIN products p ON p.id=g.product_id WHERE p.id=? AND ${activeColorSql('g','p')} AND (? IS NULL OR g.color_variant_id=?)`,args:[input.productId,input.variantId??null,input.variantId??null]})).rows,prices=groups.filter(g=>Number(g.qty)>0).map(g=>Number(g.price??p.price));orderable=prices.length>0&&!p.sold_at&&!orderingLocked({orderableAt:p.orderable_at as string|null});uniform=new Set(prices).size===1;const amount=prices[0]??Number(p.price??0);lines=[{productId:String(p.id),category:String(p.category),amount:Number.isSafeInteger(amount)?amount:0}];
+   const groups=(await tx.execute({sql:`SELECT g.qty-${reservedQuantitySql('g')} AS qty,${colorPriceSql('g','p')} AS price,${regularColorPriceSql('g','p')} AS regular_price FROM size_groups g JOIN products p ON p.id=g.product_id WHERE p.id=? AND ${activeColorSql('g','p')} AND (? IS NULL OR g.color_variant_id=?)`,args:[input.productId,input.variantId??null,input.variantId??null]})).rows,prices=groups.filter(g=>Number(g.qty)>0).map(g=>Number(g.price??p.price));orderable=prices.length>0&&!p.sold_at&&!orderingLocked({orderableAt:p.orderable_at as string|null});uniform=new Set(prices).size===1&&new Set(groups.filter(g=>Number(g.qty)>0).map(g=>Number(g.regular_price))).size===1;const amount=prices[0]??Number(p.price??0);lines=[{productId:String(p.id),category:String(p.category),amount:Number.isSafeInteger(amount)?amount:0,regularAmount:Number(groups.filter(g=>Number(g.qty)>0)[0]?.regular_price??amount)}];
   }else{
    if(!Array.isArray(input.lines)||!input.lines.length||input.lines.length>20)throw new AppError(400,'Pilih 1 sampai 20 barang.');
    const grouped=new Map<string,{productId:string;groupId:string;quantity:number}>();
    for(const l of input.lines){if(typeof l?.productId!=='string'||l.productId.length>100||typeof l.groupId!=='string'||l.groupId.length>100||!Number.isSafeInteger(l.quantity)||l.quantity<1||l.quantity>20)throw new AppError(400,'Pilihan barang tidak valid.');const previous=grouped.get(l.groupId);if(previous&&previous.productId!==l.productId)throw new AppError(400,'Ukuran tidak cocok.');grouped.set(l.groupId,{...l,quantity:l.quantity+(previous?.quantity??0)});}
-   lines=[];let quantity=0;for(const l of grouped.values()){const p=(await tx.execute({sql:`SELECT p.category,p.price,p.status,p.sold_at,p.orderable_at,${colorPriceSql('g','p')} AS group_price,g.qty-${reservedQuantitySql('g')} AS qty FROM products p JOIN size_groups g ON g.product_id=p.id WHERE p.id=? AND g.id=? AND ${activeColorSql('g','p')}`,args:[l.productId,l.groupId]})).rows[0];if(!p||p.status!=='published'||p.sold_at||Number(p.qty)<l.quantity||orderingLocked({orderableAt:p.orderable_at as string|null}))throw new AppError(409,'Stok pilihan berubah atau belum bisa dipesan.');const price=Number(p.group_price??p.price);if(!Number.isSafeInteger(price)||price<1)throw new AppError(409,'Harga barang belum tersedia.');quantity+=l.quantity;lines.push({productId:l.productId,category:String(p.category),amount:price*l.quantity});}if(quantity>20)throw new AppError(400,'Maksimal 20 unit.');
+   lines=[];let quantity=0;for(const l of grouped.values()){const p=(await tx.execute({sql:`SELECT p.category,p.price,p.status,p.sold_at,p.orderable_at,${colorPriceSql('g','p')} AS group_price,${regularColorPriceSql('g','p')} AS regular_price,g.qty-${reservedQuantitySql('g')} AS qty FROM products p JOIN size_groups g ON g.product_id=p.id WHERE p.id=? AND g.id=? AND ${activeColorSql('g','p')}`,args:[l.productId,l.groupId]})).rows[0];if(!p||p.status!=='published'||p.sold_at||Number(p.qty)<l.quantity||orderingLocked({orderableAt:p.orderable_at as string|null}))throw new AppError(409,'Stok pilihan berubah atau belum bisa dipesan.');const price=Number(p.group_price??p.price);if(!Number.isSafeInteger(price)||price<1)throw new AppError(409,'Harga barang belum tersedia.');quantity+=l.quantity;lines.push({productId:l.productId,category:String(p.category),amount:price*l.quantity,regularAmount:Number(p.regular_price)*l.quantity});}if(quantity>20)throw new AppError(400,'Maksimal 20 unit.');
   }
   if(lines.reduce((sum,l)=>sum+l.amount,0)>10000000)throw new AppError(400,'Harga barang maksimal Rp10.000.000.');
-  const rules=customer?await rewardRules(tx,customer.id,state,orderId):[],quote=priceRewards(lines,rules,choice,!!customer);
+  const rules=customer?await rewardRules(tx,customer.id,state,orderId):[];
+  const campaign=input.context==='manual'?null:await campaignContext(tx,customer?.id??null,input.phone??customer?.phone,orderId);
+  const quote=campaign?campaignOffers(lines,rules,campaign.eligible,campaign.excluded,!!customer):priceRewards(lines,rules,choice,!!customer);
+  if(campaign)quote.campaign={active:true,eligible:campaign.eligible&&lines.some(l=>!!l.productId&&!campaign.excluded.includes(l.productId)),reason:!campaign.eligible?'Promo sudah digunakan atau tersimpan di invoice lain.':lines.every(l=>!l.productId||campaign.excluded.includes(l.productId))?'Barang ini tidak mengikuti promo 12.12.':null,endsAt:campaign.config.endsAt};
   if(customer&&(input.context==='checkout'||input.context==='manual')){
    const cycle=(await tx.execute({sql:"SELECT id FROM loyalty_cycles WHERE customer_id=? AND status='ACTIVE' LIMIT 1",args:[customer.id]})).rows[0];
    quote.loyaltyLocked=cycle?(await tx.execute({sql:"SELECT milestone,reward_value AS value,minimum_purchase AS minimumPurchase FROM loyalty_rewards WHERE cycle_id=? AND status='LOCKED' ORDER BY milestone",args:[cycle.id]})).rows.map(row=>({milestone:Number(row.milestone),value:Number(row.value),minimumPurchase:Number(row.minimumPurchase)})):[3,5,10].map(m=>({milestone:m,value:m===3?50000:m===5?100000:250000,minimumPurchase:m===3?0:500000}));
   }
-  if(input.context==='product') {const rule=rules.find(r=>r.id===quote.selected?.id);quote.personalPrice=orderable&&uniform&&rule&&(rule.id===FIRST_REWARD_ID||exactProductReward(rule))?quote.net:null;if(!orderable)quote.selected=null;}
+  if(input.context==='product') {const rule=rules.find(r=>r.id===quote.selected?.id);quote.personalPrice=orderable&&uniform&&(quote.selected?.id===CAMPAIGN_ID||rule&&(rule.id===FIRST_REWARD_ID||exactProductReward(rule)))?quote.net:null;if(!orderable)quote.selected=null;}
   await tx.commit();return quote;
  }finally{tx.close();}
 }

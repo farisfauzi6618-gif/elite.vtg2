@@ -1,3 +1,4 @@
+import {CAMPAIGN_ID} from './campaign';
 import {purchaseRewardInTransaction,savePurchaseRewardClaim,releasePurchaseRewardClaim} from './first-purchase-server';
 import {rewardChoice} from './rewards';
 import {protectionGoodsValue} from './shipping-protection-types';
@@ -86,13 +87,14 @@ export async function createReserveOrder(r:Request,v:{name:string;phone:string;a
  }
  const customer=await currentCustomer(r.headers.get('cookie'));let existing:Order|null=null;try{existing=await myOrder(r)}catch(e){if(!(e instanceof AppError)||e.status!==404)throw e}
  if(existing&&(existing.order_type!=='reserve'||existing.reservation_status!=='AWAITING_DEPOSIT'||existing.proof_key||existing.catalog_checkout_id!==linked.id))throw new AppError(409,'Selesaikan atau tutup invoice sebelumnya terlebih dahulu. Reserve dan pesanan biasa memakai invoice terpisah.');
- if(existing?.discount_amount&&existing.customer_id!==customer?.id)throw new AppError(409,'Masuk kembali ke akun yang digunakan untuk invoice diskon ini.');
+ if(existing?.discount_amount&&existing.customer_id!==(customer?.id??null))throw new AppError(409,'Masuk kembali ke akun yang digunakan untuk invoice diskon ini.');
+ if(existing?.discount_voucher_id===CAMPAIGN_ID&&v.phone!==existing.phone)throw new AppError(409,'Nomor WhatsApp invoice promo sudah tersimpan. Hubungi ELITE jika perlu koreksi.');
  const now=Date.now(),token=random(),id=existing?.id||'EV-'+new Date(now).toISOString().slice(2,10).replaceAll('-','')+'-'+crypto.randomUUID().slice(0,8).toUpperCase();
  const sessionHash=existing?.session_hash||await hash(token),shippingAmount=shippingPayable(quote),protectionPolicy=await protectionConfig();
  await atomic(async tx=>{
  for(const line of linked.lines){const row=(await execute(tx,`SELECT p.status,${colorPriceSql('g','p')} AS price,g.qty-${reservedQuantitySql('g')} AS qty FROM products p JOIN size_groups g ON g.product_id=p.id WHERE p.id=? AND g.id=? AND ${activeColorSql('g','p')}`,[line.productId,line.groupId])).rows[0];if(!row||row.status!=='published'||Number(row.price)!==line.unitPrice||Number(row.qty)<line.quantity)throw new AppError(409,'Stok atau harga berubah. Pilih kembali di katalog.');}
   const used=(await execute(tx,'SELECT id FROM orders WHERE catalog_checkout_id=? AND id!=?',[linked.id,id])).rows[0];if(used)throw new AppError(409,'Pilihan barang sudah digunakan invoice lain. Pilih kembali di katalog.');
-  const priced=existing?null:await purchaseRewardInTransaction(tx,customer,id,linked.amount,linked.lines,choice,false);
+  const priced=existing?null:await purchaseRewardInTransaction(tx,customer,id,linked.amount,linked.lines,choice,false,v.phone);
   const gross=existing?.item_subtotal??priced?.subtotal??linked.amount;
   const net=existing?.item_amount??priced?.net??linked.amount;
   const discount=existing?.discount_amount??priced?.discount??0;
