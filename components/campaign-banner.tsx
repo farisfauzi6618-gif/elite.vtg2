@@ -12,7 +12,8 @@ export function useCampaignWindow(campaign:PublicCampaign|null|undefined,asOf?:s
   if(!enabled||startsAt==null||endsAt==null)return;
   const boundary=now<startsAt?startsAt:now<endsAt?endsAt:null;
   if(boundary==null)return;
-  const timer=setTimeout(()=>setClock(Date.now()),Math.max(1,Math.min(2147483647,boundary-Date.now()+1)));
+  const started=performance.now();
+  const timer=setTimeout(()=>setClock(now+performance.now()-started),Math.max(1,Math.min(2147483647,boundary-now+1)));
   return()=>clearTimeout(timer);
  },[now,enabled,startsAt,endsAt]);
  return {now,active:enabled&&startsAt!=null&&endsAt!=null&&now>=startsAt&&now<endsAt};
