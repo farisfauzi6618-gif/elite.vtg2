@@ -44,14 +44,15 @@ async function create(token,{cookie='',phone='081234567890',deposit,expected=tru
  const r=await m.orderPost(req(body,cookie)),o=await r.json();return {response:r,order:o,cookie:[cookie,r.headers.get('set-cookie')?.split(';')[0]].filter(Boolean).join('; '),body};
 }
 const row=async id=>(await client.execute({sql:'SELECT * FROM orders WHERE id=?',args:[id]})).rows[0];
-test('whole-rupiah capped arithmetic, boundaries and canonical phone keys',()=>{
- for(const [price,expected] of [[200000,24000],[300000,36000],[400000,48000],[500000,50000],[1000000,50000],[1001,120]]){const q=m.campaignOffers([{productId:'p',category:'Shirt',amount:price}],[],true,[],false);assert.equal(q.discount,expected);assert.equal(q.net,price-expected);}
+test('whole-rupiah capped arithmetic, boundaries and canonical phone keys',async()=>{
+ const config=await m.campaignConfig();
+ for(const [price,expected] of [[200000,24000],[300000,36000],[400000,48000],[500000,50000],[1000000,50000],[1001,120]]){const q=m.campaignOffers([{productId:'p',category:'Shirt',amount:price}],[],true,[],false,config);assert.equal(q.discount,expected);assert.equal(q.net,price-expected);}
  assert.equal(m.normalizedCampaignPhone('+62 812-3456-7890'),'6281234567890');assert.equal(m.normalizedCampaignPhone('081234567890'),'6281234567890');
  const c={enabled:true,startsAt:m.CAMPAIGN_START,endsAt:m.CAMPAIGN_END,revision:1};assert.equal(m.campaignActive(c,c.startsAt-1),false);assert.equal(m.campaignActive(c,c.startsAt),true);assert.equal(m.campaignActive(c,c.endsAt-1),true);assert.equal(m.campaignActive(c,c.endsAt),false);
 });
 test('server preview, forged client price and saved guest invoice agree; shipping excluded',async()=>{
  const l=await seed(),t=await selection([l]),p=await preview(t);assert.equal(p.discount,48000);const result=await create(t);assert.equal(result.response.status,201,JSON.stringify(result.order));assert.equal(result.order.item_subtotal,400000);assert.equal(result.order.discount_amount,48000);assert.equal(result.order.total,362000);assert.equal(result.order.discount_voucher_id,m.CAMPAIGN_ID);
- const publicConfig=await (await m.campaignGet()).json();assert.deepEqual(Object.keys(publicConfig).sort(),['active','enabled','endsAt','startsAt']);assert.equal(JSON.stringify(publicConfig).includes('cost'),false);
+ const publicConfig=await (await m.campaignGet()).json();assert.equal(publicConfig.id,m.CAMPAIGN_ID);assert.equal(publicConfig.type,'product');assert.equal(publicConfig.discountValue,12);assert.equal(publicConfig.maximumDiscount,50000);assert.equal(publicConfig.budget,undefined);assert.equal(JSON.stringify(publicConfig).includes('cost'),false);
 });
 test('multi-item cap is once per order; excluded lines never receive campaign benefit',async()=>{
  const a=await seed(300000),b=await seed(400000);let t=await selection([a,b]);assert.equal((await preview(t)).discount,50000);await client.execute({sql:'INSERT INTO website_campaign_exclusions VALUES(?,?)',args:[m.CAMPAIGN_ID,b.productId]});assert.equal((await preview(t)).discount,36000);const o=await create(t);assert.equal(o.response.status,201,JSON.stringify(o.order));assert.equal(o.order.item_amount,664000);

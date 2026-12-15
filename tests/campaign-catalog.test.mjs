@@ -17,19 +17,19 @@ const m=await import(pathToFileURL(file));const originalNow=Date.now,originalFet
 Date.now=()=>now;globalThis.fetch=async()=>{throw Error('External requests prohibited in fixtures');};
 beforeEach(async()=>{now=m.CAMPAIGN_START+3600000;process.env.TURSO_DATABASE_URL='file:'+path.join(dir,crypto.randomUUID()+'.db');client=m.getSqlClient();await migrate(client,new URL('../migrations/',import.meta.url));await client.execute('UPDATE website_campaigns SET enabled=1');m.clearCatalogSnapshot()});
 afterEach(()=>client.close());after(async()=>{Date.now=originalNow;globalThis.fetch=originalFetch;await rm(file,{force:true});assert.equal(path.dirname(dir),os.tmpdir());await rm(dir,{recursive:true,force:true,maxRetries:8,retryDelay:200})});
-const schedule=(extra={})=>({enabled:true,active:true,startsAt:m.CAMPAIGN_START,endsAt:m.CAMPAIGN_END,excludedProductIds:[],...extra});
+const schedule=(extra={})=>({id:m.CAMPAIGN_ID,name:'ELITE 12.12',type:'product',discountType:'percentage',discountValue:12,maximumDiscount:50000,minimumPurchase:0,eligibility:'all',redeemable:true,bannerType:'text',banner:{headline:'12% OFF',subheadline:'(Max 50.000)',supportingText:'Tanpa minimal pembelian · 1 kali untuk 1 pelanggan',ctaLabel:'',ctaHref:''},enabled:true,active:true,startsAt:m.CAMPAIGN_START,endsAt:m.CAMPAIGN_END,excludedProductIds:[],...extra});
 const product=(price=400000,extra={})=>({id:'fixture',name:'Fixture Oxford Shirt',brand:'Uniqlo',category:'Shirts',color:'Ivory',price,status:'published',photoKey:null,groups:[{id:'g',productId:'fixture',fits:['M'],qty:2}],...extra});
 const markup=(p,c)=>renderToStaticMarkup(createElement(m.ProductCard,{product:p,campaign:c,now,onNavigate(){}}));
 async function seed(price=400000){const id=crypto.randomUUID(),date=new Date(now).toISOString();await client.execute({sql:"INSERT INTO products(id,shortcode,instagram_url,name,brand,category,color,price,condition,defects,created_at,updated_at,published_at,status,reviewed) VALUES(?,?,'','Fixture Oxford','Uniqlo','Shirts','Ivory',?,'Good','None',?,?,?,'published',1)",args:[id,id,price,date,date,date]});await client.execute({sql:'INSERT INTO size_groups(id,product_id,fits,qty) VALUES(?,?,?,2)',args:['g-'+id,id,'["M"]']});return id;}
 const get=etag=>m.catalogGet(new Request('https://elite.test/api/catalog?paged=1&page=1',{headers:etag?{'If-None-Match':etag}:{}}));
 test('card estimate agrees with backend campaign for single item and per-transaction cap',()=>{
  for(const [amount,net] of [[200000,176000],[300000,264000],[400000,352000],[500000,450000],[1000000,950000]]){
-  const p=product(amount),preview=m.campaignCardPrice(p,schedule(),now),quote=m.campaignOffers([{productId:p.id,category:p.category,amount}],[],true,[],false);
+  const p=product(amount),preview=m.campaignCardPrice(p,schedule(),now),quote=m.campaignOffers([{productId:p.id,category:p.category,amount}],[],true,[],false,{...schedule(),oncePerCustomer:true,services:[]});
   assert.equal(preview.min,net);assert.equal(preview.max,quote.net);assert.equal(preview.regularMin,amount);
  }
 });
 test('catalog card renders discount before navigation with concise copy and no external calls',()=>{
- const html=markup(product(),schedule());assert.match(html,/Discount 12\.12/);assert.match(html,/<del/);assert.match(html,/352\.000/);assert.doesNotMatch(html,/per pelanggan|Kelayakan|Estimasi 1 barang/);assert.equal((html.match(/<article /g)||[]).length,1);assert.match(html,/href="\/produk\/fixture"/);
+ const html=markup(product(),schedule());assert.match(html,/ELITE 12\.12/);assert.match(html,/<del/);assert.match(html,/352\.000/);assert.doesNotMatch(html,/per pelanggan|Kelayakan|Estimasi 1 barang/);assert.equal((html.match(/<article /g)||[]).length,1);assert.match(html,/href="\/produk\/fixture"/);
 });
 test('only this campaign changes card display; disabled, expired or unchecked eligibility is unchanged',()=>{
  const plain=markup(product());assert.equal(markup(product(),schedule({enabled:false})),plain);assert.equal(markup(product(),schedule({excludedProductIds:undefined})),plain);

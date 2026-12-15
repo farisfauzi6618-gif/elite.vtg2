@@ -1,4 +1,5 @@
-import {campaignOffers,CAMPAIGN_ID} from './campaign';
+import {loadQuote} from './checkout-shipping';
+import {campaignOffers,CAMPAIGN_ID,storedCampaignSnapshot} from './campaign';
 import {campaignContext,storedCampaignQuote} from './campaign-server';
 import {FIRST_PURCHASE_MAX_DISCOUNT} from './first-purchase';
 import {activeColorSql,colorPriceSql,regularColorPriceSql} from '@/modules/catalog/color-variants';
@@ -35,14 +36,15 @@ export async function rewardLines(tx:SqlReader,lines:CheckoutLine[]):Promise<Rew
 }
 export async function availableRewardCount(cookie:string|null,state:PurchasePromotion,knownCustomer?:Awaited<ReturnType<typeof currentCustomer>>){const customer=knownCustomer===undefined?await currentCustomer(cookie):knownCustomer;return customer?(await rewardRules(db().client,customer.id,state)).length:0;}
 export async function previewRewards(request:Request,input:any,trustedCheckout?:CatalogQuote):Promise<RewardQuote> {
- if(!input||typeof input!=='object'||Array.isArray(input)||!['cart','product','checkout','manual'].includes(input.context)||Object.keys(input).some(k=>!['context','lines','productId','catalogToken','itemAmount','choice','variantId','phone'].includes(k)))throw new AppError(400,'Permintaan reward tidak valid.');
+ if(!input||typeof input!=='object'||Array.isArray(input)||!['cart','product','checkout','manual'].includes(input.context)||Object.keys(input).some(k=>!['context','lines','productId','catalogToken','itemAmount','choice','variantId','phone','quoteId','shippingPayment','postcode'].includes(k)))throw new AppError(400,'Permintaan reward tidak valid.');
  if(input.variantId!=null&&(input.context!=='product'||typeof input.variantId!=='string'||!/^[A-Za-z0-9_-]{1,100}$/.test(input.variantId)))throw new AppError(400,'Warna tidak valid.');
  let choice:string;try{choice=rewardChoice(input.choice)}catch{throw new AppError(400,'Pilihan reward tidak valid.')}
  const cookie=request.headers.get('cookie'),state=await purchasePromotion(cookie),customer=await currentCustomer(cookie);
  // Only the capability-protected current invoice can reuse its own reservation.
  let orderId:string|undefined;let currentInvoice:import('./order-types').Order|undefined;
  const {myOrder}=await import('./order-server');try{const o=await myOrder(request);if(o.status==='awaiting_proof'&&(o.customer_id??null)===(customer?.id??null)&&(input.context==='manual'&&!o.catalog_checkout_id||input.context==='checkout'&&o.catalog_token===input.catalogToken)){orderId=o.id;currentInvoice=o;}}catch(e){if(!(e instanceof AppError)||e.status!==404)throw e;}
- if(currentInvoice?.discount_voucher_id===CAMPAIGN_ID)return storedCampaignQuote(currentInvoice,!!customer);
+ const shipping=input.quoteId?await loadQuote(input.quoteId,String(input.postcode??''),input.shippingPayment):undefined;
+ if(currentInvoice&&(currentInvoice.discount_voucher_id===CAMPAIGN_ID||storedCampaignSnapshot(currentInvoice)||currentInvoice.order_type==='reserve'))return storedCampaignQuote(currentInvoice,!!customer,shipping);
  const checkout=input.context==='checkout'?(trustedCheckout??await catalogQuote(input.catalogToken)):null;
  const tx=await db().client.transaction('read');
  try{
@@ -62,14 +64,15 @@ export async function previewRewards(request:Request,input:any,trustedCheckout?:
   }
   if(lines.reduce((sum,l)=>sum+l.amount,0)>10000000)throw new AppError(400,'Harga barang maksimal Rp10.000.000.');
   const rules=customer?await rewardRules(tx,customer.id,state,orderId):[];
-  const campaign=input.context==='manual'?null:await campaignContext(tx,customer?.id??null,input.phone??customer?.phone,orderId);
-  const quote=campaign?campaignOffers(lines,rules,campaign.eligible,campaign.excluded,!!customer):priceRewards(lines,rules,choice,!!customer);
-  if(campaign)quote.campaign={active:true,eligible:campaign.eligible&&lines.some(l=>!!l.productId&&!campaign.excluded.includes(l.productId)),reason:!campaign.eligible?'Promo sudah digunakan atau tersimpan di invoice lain.':lines.every(l=>!l.productId||campaign.excluded.includes(l.productId))?'Barang ini tidak mengikuti promo 12.12.':null,endsAt:campaign.config.endsAt};
+  const context=await campaignContext(tx,customer?.id??null,input.phone??customer?.phone,orderId);
+  const campaign=input.context==='manual'&&context?.config.type!=='shipping'?null:context;
+  const quote=campaign?campaignOffers(lines,rules,campaign.eligible,campaign.excluded,!!customer,campaign.config,campaign.included,shipping,campaign.remaining):priceRewards(lines,rules,choice,!!customer);
+
   if(customer&&(input.context==='checkout'||input.context==='manual')){
    const cycle=(await tx.execute({sql:"SELECT id FROM loyalty_cycles WHERE customer_id=? AND status='ACTIVE' LIMIT 1",args:[customer.id]})).rows[0];
    quote.loyaltyLocked=cycle?(await tx.execute({sql:"SELECT milestone,reward_value AS value,minimum_purchase AS minimumPurchase FROM loyalty_rewards WHERE cycle_id=? AND status='LOCKED' ORDER BY milestone",args:[cycle.id]})).rows.map(row=>({milestone:Number(row.milestone),value:Number(row.value),minimumPurchase:Number(row.minimumPurchase)})):[3,5,10].map(m=>({milestone:m,value:m===3?50000:m===5?100000:250000,minimumPurchase:m===3?0:500000}));
   }
-  if(input.context==='product') {const rule=rules.find(r=>r.id===quote.selected?.id);quote.personalPrice=orderable&&uniform&&(quote.selected?.id===CAMPAIGN_ID||rule&&(rule.id===FIRST_REWARD_ID||exactProductReward(rule)))?quote.net:null;if(!orderable)quote.selected=null;}
+  if(input.context==='product') {const rule=rules.find(r=>r.id===quote.selected?.id);quote.personalPrice=orderable&&uniform&&(quote.campaignSelection?.type==='product'||rule&&(rule.id===FIRST_REWARD_ID||exactProductReward(rule)))?quote.net:null;if(!orderable)quote.selected=null;}
   await tx.commit();return quote;
  }finally{tx.close();}
 }

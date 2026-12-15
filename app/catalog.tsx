@@ -48,7 +48,7 @@ function CatalogContent({children,campaign,productId,initialProduct,initialColor
  const [currentCampaign,setCurrentCampaign]=useState<PublicCampaign|null>(campaign??null);
  const [filters,setFilters]=useState(defaults),[ready,setReady]=useState(false),[products,setProducts]=useState<Product[]>(initialProduct?[initialProduct]:[...(initialListing?.products??[]),...(initialListing?.featured??[])]),[catalogLoaded,setCatalogLoaded]=useState(false),[loading,setLoading]=useState(!initialListing),[error,setError]=useState(''),[updated,setUpdated]=useState(initialListing?.asOf??''),[refreshing,setRefreshing]=useState(false);
  const campaignWindow=useCampaignWindow(currentCampaign,updated);
- const cardCampaign=campaignWindow.active&&!archive?currentCampaign:null;
+ const cardCampaign=campaignWindow.active&&!archive?campaignWindow.campaign:null;
  const [reserveSelection,setReserveSelection]=useState<CheckoutLine|null>(null),[listing,setListing]=useState<ListingPage|null>(initialListing??null);
  const [page,setPage]=useState(initialListing?.listing.page??1);
  const {rewardCount,customer}=usePurchaseBenefit();

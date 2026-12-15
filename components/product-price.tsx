@@ -5,7 +5,7 @@ import {groupPricing,parentPricing} from '@/modules/catalog/sale-price';
 export function ProductPrice({product,group,detail=false,className,campaign,now}:{product:Product;group?:SizeGroup;detail?:boolean;className?:string;campaign?:PublicCampaign|null;now?:number}){
  const preview=campaignCardPrice(product,campaign,now);
  const range=(min:number,max:number)=>min===max?money(min):money(min)+'–'+money(max);
- if(preview)return <div className="product-card-price campaign-card-price" aria-label="Estimasi harga 1 barang, promo 12.12"><span className="campaign-card-label">Discount 12.12</span><del className="regular-price"><span className="sr-only">Harga normal </span>{range(preview.regularMin,preview.regularMax)}</del><span className="actual-price">{range(preview.min,preview.max)}</span></div>;
+ if(preview)return <div className="product-card-price campaign-card-price" aria-label="Estimasi promo untuk 1 barang; batas diskon per transaksi"><span className="campaign-card-label">{campaign?.name??'ELITE Campaign'}</span><del className="regular-price"><span className="sr-only">Harga normal </span>{range(preview.regularMin,preview.regularMax)}</del><span className="actual-price">{range(preview.min,preview.max)}</span></div>;
  const groups=group?[group]:isSold(product)||isReserved(product)?product.groups:availableGroups(product),values=groups.map(g=>groupPricing(product,g));
  const uniform=values.length>0&&values.every(v=>v.regular===values[0].regular&&v.sale===values[0].sale),pricing=uniform?values[0]:values.length?null:parentPricing(product);
  const active=pricing?.sale!=null;

@@ -1,4 +1,5 @@
-import {CAMPAIGN_ID} from './campaign';
+import {storedCampaignQuote,persistCampaignSnapshot,assertExpectedCampaign} from './campaign-server';
+import {CAMPAIGN_ID,storedCampaignSnapshot} from './campaign';
 import {purchaseRewardInTransaction,savePurchaseRewardClaim,releasePurchaseRewardClaim} from './first-purchase-server';
 import {rewardChoice} from './rewards';
 import {protectionGoodsValue} from './shipping-protection-types';
@@ -78,7 +79,7 @@ export async function reserveSummary(o:Order):Promise<ReserveSummary|null>{
  };
 }
 export async function publicReserveOrder(o:Order){return {...publicOrder(o),reservation:await reserveSummary(o)}}
-export async function createReserveOrder(r:Request,v:{name:string;phone:string;address:string;postcode:string;item:string;quantity:number;items:string[];itemAmount:number},linked:CatalogQuote,quote:ShippingQuote,amount:unknown,paymentMethod:string,catalogToken:string,selectedReward:unknown='none',expectedDiscount?:unknown,expectedVoucher?:unknown){
+export async function createReserveOrder(r:Request,v:{name:string;phone:string;address:string;postcode:string;item:string;quantity:number;items:string[];itemAmount:number},linked:CatalogQuote,quote:ShippingQuote,amount:unknown,paymentMethod:string,catalogToken:string,selectedReward:unknown='none',expectedDiscount?:unknown,expectedVoucher?:unknown,expectedCampaign?:unknown){
  let choice:string;
  try{choice=rewardChoice(selectedReward)}catch{throw new AppError(400,'Pilihan reward tidak valid.');}
  if((expectedDiscount!==undefined&&(typeof expectedDiscount!=='number'||!Number.isSafeInteger(expectedDiscount)||expectedDiscount<0))||
@@ -88,13 +89,15 @@ export async function createReserveOrder(r:Request,v:{name:string;phone:string;a
  const customer=await currentCustomer(r.headers.get('cookie'));let existing:Order|null=null;try{existing=await myOrder(r)}catch(e){if(!(e instanceof AppError)||e.status!==404)throw e}
  if(existing&&(existing.order_type!=='reserve'||existing.reservation_status!=='AWAITING_DEPOSIT'||existing.proof_key||existing.catalog_checkout_id!==linked.id))throw new AppError(409,'Selesaikan atau tutup invoice sebelumnya terlebih dahulu. Reserve dan pesanan biasa memakai invoice terpisah.');
  if(existing?.discount_amount&&existing.customer_id!==(customer?.id??null))throw new AppError(409,'Masuk kembali ke akun yang digunakan untuk invoice diskon ini.');
- if(existing?.discount_voucher_id===CAMPAIGN_ID&&v.phone!==existing.phone)throw new AppError(409,'Nomor WhatsApp invoice promo sudah tersimpan. Hubungi ELITE jika perlu koreksi.');
+ if(existing&&(existing.discount_voucher_id===CAMPAIGN_ID||storedCampaignSnapshot(existing))&&v.phone!==existing.phone)throw new AppError(409,'Nomor WhatsApp invoice promo sudah tersimpan. Hubungi ELITE jika perlu koreksi.');
  const now=Date.now(),token=random(),id=existing?.id||'EV-'+new Date(now).toISOString().slice(2,10).replaceAll('-','')+'-'+crypto.randomUUID().slice(0,8).toUpperCase();
  const sessionHash=existing?.session_hash||await hash(token),shippingAmount=shippingPayable(quote),protectionPolicy=await protectionConfig();
  await atomic(async tx=>{
  for(const line of linked.lines){const row=(await execute(tx,`SELECT p.status,${colorPriceSql('g','p')} AS price,g.qty-${reservedQuantitySql('g')} AS qty FROM products p JOIN size_groups g ON g.product_id=p.id WHERE p.id=? AND g.id=? AND ${activeColorSql('g','p')}`,[line.productId,line.groupId])).rows[0];if(!row||row.status!=='published'||Number(row.price)!==line.unitPrice||Number(row.qty)<line.quantity)throw new AppError(409,'Stok atau harga berubah. Pilih kembali di katalog.');}
   const used=(await execute(tx,'SELECT id FROM orders WHERE catalog_checkout_id=? AND id!=?',[linked.id,id])).rows[0];if(used)throw new AppError(409,'Pilihan barang sudah digunakan invoice lain. Pilih kembali di katalog.');
-  const priced=existing?null:await purchaseRewardInTransaction(tx,customer,id,linked.amount,linked.lines,choice,false,v.phone);
+  const priced=existing?storedCampaignQuote(existing,!!customer,quote):await purchaseRewardInTransaction(tx,customer,id,linked.amount,linked.lines,choice,false,v.phone,quote);
+  assertExpectedCampaign(priced,expectedCampaign);
+  const finalShipping=priced.shipping?.final??shippingAmount;
   const gross=existing?.item_subtotal??priced?.subtotal??linked.amount;
   const net=existing?.item_amount??priced?.net??linked.amount;
   const discount=existing?.discount_amount??priced?.discount??0;
@@ -104,13 +107,13 @@ export async function createReserveOrder(r:Request,v:{name:string;phone:string;a
   if(typeof amount!=='number'||!validReserveDeposit(net,amount)){
    throw new AppError(400,`DP minimum ${rupiah(minimumReserveDeposit(net))} dan paling tinggi ${rupiah(net)} berdasarkan harga setelah diskon.`);
   }
-  const protection=protectionFields(quote,protectionGoodsValue(gross,net,quote.protection?.valueBasis),protectionPolicy,existing);
-  const total=protectedOrderTotal(net,shippingAmount,protection.shipping_protection_fee);
+  const protection=protectionFields(quote,protectionGoodsValue(priced.protectionSubtotal??gross,net,quote.protection?.valueBasis),protectionPolicy,existing);
+  const total=protectedOrderTotal(net,finalShipping,protection.shipping_protection_fee);
   if(existing){
    const changed=await execute(tx,`UPDATE orders SET name=?,phone=?,address=?,postcode=?,shipping_amount=?,shipping_json=?,total=?,deposit_amount=?,
     shipping_protection_fee=?,declared_shipping_value=?,shipping_protection_source=?
     WHERE id=? AND reservation_status='AWAITING_DEPOSIT' AND status='awaiting_proof' AND proof_key IS NULL`,
-    [v.name,v.phone,v.address,v.postcode,shippingAmount,JSON.stringify(quote),total,amount,protection.shipping_protection_fee,protection.declared_shipping_value,protection.shipping_protection_source,id]);
+    [v.name,v.phone,v.address,v.postcode,finalShipping,JSON.stringify(quote),total,amount,protection.shipping_protection_fee,protection.declared_shipping_value,protection.shipping_protection_source,id]);
    if(!changed.rowsAffected)throw new AppError(409,'Invoice berubah. Muat ulang halaman.');
    await execute(tx,"UPDATE reserve_payments SET amount=? WHERE order_id=? AND state='awaiting_proof'",[amount,id]);
   }else{
@@ -120,13 +123,14 @@ export async function createReserveOrder(r:Request,v:{name:string;phone:string;a
     shipping_protection_fee,declared_shipping_value,shipping_protection_source,reserve_policy_version)
     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'pending',?,?,?,?,?,?,'reserve','AWAITING_DEPOSIT',?,?,?,?,?,?)`,
     [id,sessionHash,now,v.name,v.phone,v.address,v.postcode,v.item,v.quantity,JSON.stringify(v.items),total,net,
-     shippingAmount,JSON.stringify(quote),linked.id,catalogToken,JSON.stringify(linked.lines),paymentMethod,customer?.id??null,
+     finalShipping,JSON.stringify(quote),linked.id,catalogToken,JSON.stringify(linked.lines),paymentMethod,customer?.id??null,
      gross,discount,voucherId,priced?.selected?.label??null,minimumReserveDeposit(net),amount,
      protection.shipping_protection_fee,protection.declared_shipping_value,protection.shipping_protection_source,RESERVE_POLICY_VERSION]);
-   if(discount)await savePurchaseRewardClaim(tx,id,customer?.id??null,voucherId);
+   if(voucherId)await savePurchaseRewardClaim(tx,id,customer?.id??null,voucherId);
    await execute(tx,'INSERT INTO reserve_payments(id,order_id,amount,payment_method,created_at) VALUES(?,?,?,?,?)',[crypto.randomUUID(),id,amount,paymentMethod,now]);
    await audit(tx,id,'created',customer?.id??'guest');
   }
+  const snapshot=await persistCampaignSnapshot(tx,id,priced,quote,protection.shipping_protection_fee??0,existing);if(snapshot)await execute(tx,'UPDATE orders SET campaign_snapshot=? WHERE id=?',[snapshot,id]);
  });
  const o=await db().prepare('SELECT * FROM orders WHERE id=?').bind(id).first<Order>();if(!o)throw new AppError(503,'Invoice belum dapat dibuka.');
  const {observe,attachOrder}=await import('@/modules/analytics/server');await observe(()=>attachOrder(r,id));await observe(()=>atomic(tx=>reserveEvent(tx,o as ReserveRow,'reserve_started')));
