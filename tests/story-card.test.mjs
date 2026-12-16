@@ -20,3 +20,12 @@ test('a stalled clipboard cannot block Story readiness or claim a copied link',a
  reject(Error('Late clipboard denial'));await Promise.resolve();
  assert.equal(await m.copyProductLink(p,async()=>{}),true);
 });
+
+test('Story uses an already-ready CDN URL with anonymous CORS and keeps the JPEG export settings',async()=>{
+ const key='11111111-2222-4333-8444-555555555555',url=`https://simulation.public.blob.vercel-storage.com/products/preview-v1/${key}/detail-aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee.webp`;
+ const oldImage=globalThis.Image,oldDocument=globalThis.document,requests=[];
+ globalThis.Image=class{naturalWidth=1200;naturalHeight=1600;set src(value){requests.push({src:value,crossOrigin:this.crossOrigin});queueMicrotask(()=>this.onload())}};
+ globalThis.document={createElement(){return {getContext(){return {fillRect(){},fillText(){},drawImage(){},measureText(text){return {width:text.length*22}}}},toBlob(callback,type,quality){assert.equal(type,'image/jpeg');assert.equal(quality,.92);callback(new Blob(['SIMULATED_STORY'],{type}))}}}};
+ try{const file=await m.generateStoryCard({...p,photoKey:key,photoUrls:{[key]:{detail:url}}});assert.equal(file.type,'image/jpeg');assert.deepEqual(requests,[{src:url,crossOrigin:'anonymous'}]);}
+ finally{if(oldImage===undefined)delete globalThis.Image;else globalThis.Image=oldImage;if(oldDocument===undefined)delete globalThis.document;else globalThis.document=oldDocument}
+});

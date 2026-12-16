@@ -4,8 +4,9 @@ import { env } from '@/lib/env';
 import { db,AppError,settings,decrypt,telegram } from '@/modules/order/order-server';
 import {catalogSoldTexts} from './catalog-sold-notification';
 import type { Order } from '@/modules/order/order-types';
+import type {CheckoutPreview} from './checkout-ux';
 export type CatalogLine={productId:string;groupId:string;quantity:number;name:string;label:string;instagramUrl:string;unitPrice:number};
-export type CatalogQuote={orderType?:string;id:string;lines:CatalogLine[];amount:number;expiresAt:number;customer?:{name:string;phone:string|null}};
+export type CatalogQuote={orderType?:string;id:string;lines:CatalogLine[];amount:number;expiresAt:number;preview?:CheckoutPreview[];customer?:{name:string;phone:string|null}};
 export function catalogConfigured(){return true}
 async function bridge<T>(data:Record<string,unknown>):Promise<T>{
  try{

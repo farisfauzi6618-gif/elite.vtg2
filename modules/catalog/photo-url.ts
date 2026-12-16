@@ -8,4 +8,17 @@ export function validatedPhotoUrl(value:unknown,key:string,size:PhotoSize){
  }catch{return null}
 }
 export function publicPhotoUrl(key:string,size:PhotoSize,urls?:PhotoUrls){return validatedPhotoUrl(urls?.[key]?.[size],key,size)??'/api/product-images/'+encodeURIComponent(key)+'?size='+size}
-export function fallbackPhoto(image:HTMLImageElement,key:string){const original=photoUrl(key);if(image.getAttribute('src')!==original){image.removeAttribute?.('srcset');image.removeAttribute?.('sizes');image.src=original}}
+export function nextPhotoFallback(current:string|null,key:string,size?:PhotoSize){
+ const original=photoUrl(key);if(current===original)return null;
+ const preview=size?photoUrl(key,size):null;
+ return preview&&current!==preview?preview:original;
+}
+export function fallbackPhoto(image:HTMLImageElement,key:string,size?:PhotoSize){
+ const next=nextPhotoFallback(image.getAttribute('src'),key,size);
+ if(next){image.removeAttribute?.('srcset');image.removeAttribute?.('sizes');image.src=next;}
+}
+// An SSR image can fail before React attaches its error listener. Inspect only
+// completed failed images at mount; healthy/in-flight images make no request.
+export function recoverPhotoOnMount(image:HTMLImageElement|null,key:string,size?:PhotoSize){
+ if(image?.complete&&image.naturalWidth===0)fallbackPhoto(image,key,size);
+}

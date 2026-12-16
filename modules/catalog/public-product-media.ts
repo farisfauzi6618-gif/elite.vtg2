@@ -10,8 +10,23 @@ import type {Product} from './catalog-types';
 const token=()=>process.env.PRODUCT_MEDIA_READ_WRITE_TOKEN?.trim();
 export const PUBLIC_MEDIA_PIPELINE='preview-v1';
 export const PUBLIC_MEDIA_FILE_LIMIT=512*1024;
-export const PUBLIC_MEDIA_TOTAL_LIMIT=128*1024*1024;
+export const PUBLIC_MEDIA_TOTAL_LIMIT=256*1024*1024;
+// Keep room for frequently used covers instead of letting detail renditions
+// consume the entire shared budget. Existing assets are never evicted here.
+export const PUBLIC_MEDIA_COVER_RESERVE=32*1024*1024;
 const LEASE_MS=120_000;
+const retries=new Map<string,number>();
+const retryKey=(key:string,size:PhotoPreviewSize)=>key+':'+size+':'+PUBLIC_MEDIA_PIPELINE;
+function deferRetry(key:string,size:PhotoPreviewSize,ms:number){
+ const id=retryKey(key,size);retries.delete(id);
+ while(retries.size>=512)retries.delete(retries.keys().next().value!);
+ retries.set(id,Date.now()+ms);
+}
+function retryDeferred(key:string,size:PhotoPreviewSize){
+ const id=retryKey(key,size),until=retries.get(id);if(until==null)return false;
+ if(until>Date.now())return true;retries.delete(id);return false;
+}
+const sizeBudget=(size:PhotoPreviewSize)=>PUBLIC_MEDIA_TOTAL_LIMIT-(size==='detail'?PUBLIC_MEDIA_COVER_RESERVE:0);
 const publicPresets=new Set(['thumb','cardSmall','card','detail']);
 type Row={photo_key:string;preset:PhotoPreviewSize;pipeline:string;state:string;lease_id:string;pathname:string;public_url:string|null;byte_size:number;updated_at:number};
 export function publicMediaEnabled(){return !!token()&&process.env.PRODUCT_MEDIA_DISABLED!=='1'&&process.env.VERCEL_ENV!=='preview'}
@@ -21,7 +36,7 @@ async function eraseMany(rows:Row[],allowBuilding=false){
  if(!rows.length)return;
  await del(rows.map(row=>row.pathname),{token:token(),abortSignal:AbortSignal.timeout(8000)});
  const removable=rows.filter(row=>allowBuilding||row.public_url||Date.now()-Number(row.updated_at)>=LEASE_MS);
- if(removable.length)await getSqlClient().batch(removable.map(row=>({sql:"DELETE FROM photo_public_derivatives WHERE photo_key=? AND preset=? AND pipeline=? AND state='revoked' AND lease_id=?",args:[row.photo_key,row.preset,row.pipeline,row.lease_id]})),'write');
+ if(removable.length){await getSqlClient().batch(removable.map(row=>({sql:"DELETE FROM photo_public_derivatives WHERE photo_key=? AND preset=? AND pipeline=? AND state='revoked' AND lease_id=?",args:[row.photo_key,row.preset,row.pipeline,row.lease_id]})),'write');retries.clear();}
 }
 async function erase(row:Row,allowBuilding=false){await eraseMany([row],allowBuilding)}
 
@@ -30,17 +45,22 @@ async function erase(row:Row,allowBuilding=false){await eraseMany([row],allowBui
 async function claim(key:string,size:PhotoPreviewSize){
  const client=getSqlClient(),cached=(await client.execute({sql:"SELECT * FROM photo_public_derivatives WHERE photo_key=? AND preset=? AND pipeline=? AND state='ready'",args:args(key,size)})).rows[0] as unknown as Row|undefined;
  if(cached)return {ready:cached}; // Ready delivery never takes a write lock.
+ if(retryDeferred(key,size))return null;
+ // Reject a full budget using a read before requesting a write transaction.
+ // The atomic check below remains necessary when multiple instances compete.
+ const budget=Number((await client.execute('SELECT bytes FROM photo_public_budget WHERE id=1')).rows[0]?.bytes);
+ if(!Number.isSafeInteger(budget)||budget<0||budget+PUBLIC_MEDIA_FILE_LIMIT>sizeBudget(size)){deferRetry(key,size,10_000);return null;}
  const tx=await client.transaction('write');
  try{
   const existing=(await tx.execute({sql:'SELECT * FROM photo_public_derivatives WHERE photo_key=? AND preset=? AND pipeline=?',args:args(key,size)})).rows[0] as unknown as Row|undefined;
   if(existing?.state==='ready'){await tx.commit();return {ready:existing}}
   if(existing?.state==='revoked'){await tx.commit();await erase(existing);return null}
-  if(existing&&Date.now()-Number(existing.updated_at)<LEASE_MS){await tx.commit();return null}
+  if(existing&&Date.now()-Number(existing.updated_at)<LEASE_MS){await tx.commit();deferRetry(key,size,2000);return null}
   // Expired builders retain a cleanup row; their unique path cannot overwrite a
   // newer generation, and their post-write lease check will remove that asset.
   if(existing){await tx.execute({sql:"UPDATE photo_public_derivatives SET state='revoked' WHERE photo_key=? AND preset=? AND pipeline=?",args:args(key,size)});await tx.commit();await erase({...existing,state:'revoked'});return null}
   const total=Number((await tx.execute({sql:'SELECT bytes FROM photo_public_budget WHERE id=1',args:[]})).rows[0].bytes);
-  if(total+PUBLIC_MEDIA_FILE_LIMIT>PUBLIC_MEDIA_TOTAL_LIMIT){await tx.commit();return null}
+  if(!Number.isSafeInteger(total)||total<0||total+PUBLIC_MEDIA_FILE_LIMIT>sizeBudget(size)){await tx.commit();deferRetry(key,size,10_000);return null}
   const lease=crypto.randomUUID(),pathname=`products/${PUBLIC_MEDIA_PIPELINE}/${key}/${size}-${lease}.webp`,now=Date.now();
   await tx.execute({sql:"INSERT INTO photo_public_derivatives(photo_key,preset,pipeline,state,lease_id,pathname,byte_size,updated_at) VALUES(?,?,?,'building',?,?,0,?)",args:[...args(key,size),lease,pathname,now]});
   await tx.commit();return {building:{photo_key:key,preset:size,pipeline:PUBLIC_MEDIA_PIPELINE,state:'building',lease_id:lease,pathname,public_url:null,byte_size:0,updated_at:now} as Row};
@@ -73,7 +93,8 @@ async function resolvePublishedMediaUrl(key:string,size:PhotoPreviewSize,loadPre
    const image=await loadPreview(key,size);
    // Decoder fallbacks/small originals are served by the existing private
    // route. Only newly encoded, metadata-stripped WebP can enter this store.
-   if(!image?.transformed||image.contentType!=='image/webp'||image.body.byteLength>PUBLIC_MEDIA_FILE_LIMIT||!await publishedPhoto(key)){await retire(row);return null}
+   if(!image?.transformed||image.contentType!=='image/webp'||image.body.byteLength>PUBLIC_MEDIA_FILE_LIMIT){await retire(row);deferRetry(key,size,30*60_000);return null}
+   if(!await publishedPhoto(key)){await retire(row);return null}
    const uploaded=await put(row.pathname,Buffer.from(image.body),{access:'public',token:token(),addRandomSuffix:false,allowOverwrite:false,contentType:'image/webp',cacheControlMaxAge:86400,abortSignal:AbortSignal.timeout(12000)});
    if(!validUrl(uploaded.url,row.pathname))throw new Error('Unexpected product media URL');
    // Recheck publication AND the generation lease after upload. An unpublish
@@ -83,8 +104,8 @@ async function resolvePublishedMediaUrl(key:string,size:PhotoPreviewSize,loadPre
    if(!changed?.rowsAffected){await retire(row);return null}
    if(!await publishedPhoto(key)){await retire(row);return null}
    return uploaded.url;
-  }catch{await retire(row).catch(()=>{});return null}
- }catch{return null} // A cache/storage outage must not break product images.
+  }catch{await retire(row).catch(()=>{});deferRetry(key,size,10_000);return null}
+ }catch{deferRetry(key,size,10_000);return null} // A cache/storage outage must not break product images.
 }
 
 // Keep authorization and response resolution together so one origin request

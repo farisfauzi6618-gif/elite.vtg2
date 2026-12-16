@@ -4,11 +4,12 @@ import {readTaxonomy} from './taxonomy-service';
 
 // Every request checks a database revision and an indexed time boundary first.
 // No TTL can hide stock changes, scheduled releases or Reserve/SOLD transitions.
-export async function catalogStamp(now=Date.now()){
- const row=await db().prepare('SELECT revision,(SELECT MAX(at) FROM catalog_time_events WHERE at<=?) AS clock FROM catalog_revision WHERE id=1').bind(now).first<{revision:number;clock:number|null}>();
+async function catalogVersion(now=Date.now()){
+ const row=await db().prepare('SELECT revision,(SELECT MAX(at) FROM catalog_time_events WHERE at<=?) AS clock,(SELECT bytes FROM photo_public_budget WHERE id=1) AS media FROM catalog_revision WHERE id=1').bind(now).first<{revision:number;clock:number|null;media:number|null}>();
  if(!row)throw Error('Catalog revision unavailable');
- return `${row.revision}:${row.clock??0}`;
+ return {catalog:`${row.revision}:${row.clock??0}`,media:row.media??0};
 }
+export async function catalogStamp(now=Date.now()){return (await catalogVersion(now)).catalog}
 type Snapshot={products:Awaited<ReturnType<typeof readProducts>>;taxonomy:Awaited<ReturnType<typeof readTaxonomy>>};
 let cached:{key:string;promise:Promise<Snapshot>}|undefined;
 export function clearCatalogSnapshot(){cached=undefined}
@@ -19,12 +20,12 @@ function loadSnapshot(key:string){
  return entry.promise;
 }
 export async function versionedCatalogResponse(request:Request,render:(snapshot:Snapshot)=>Record<string,unknown>|Promise<Record<string,unknown>>,variant?:{key:string;current:()=>Promise<string>}){
- const before=await catalogStamp(),url=new URL(request.url),etag='W/"catalog-rev-'+createHash('sha256').update((process.env.VERCEL_GIT_COMMIT_SHA??'local-v1')+'\n'+url.pathname+url.search+'\n'+before+(variant?'\n'+variant.key:'')).digest('hex')+'"';
+ const version=await catalogVersion(),before=version.catalog,url=new URL(request.url),etag='W/"catalog-rev-'+createHash('sha256').update((process.env.VERCEL_GIT_COMMIT_SHA??'local-v1')+'\n'+url.pathname+url.search+'\n'+before+'\nmedia:'+version.media+(variant?'\n'+variant.key:'')).digest('hex')+'"';
  const headers=new Headers({'Cache-Control':'private, no-store','Vary':'Cookie','X-Content-Type-Options':'nosniff','X-ELITE-Server-Time':new Date().toISOString()});
  if(request.headers.get('if-none-match')?.split(',').some(value=>value.trim()===etag)){headers.set('ETag',etag);return new Response(null,{status:304,headers})}
- const value=await loadSnapshot(before),data=await render(value),after=await catalogStamp();
+ const value=await loadSnapshot(before),data=await render(value),after=await catalogVersion();
  const variantUnchanged=!variant||variant.key===await variant.current();
- if(before===after&&variantUnchanged)headers.set('ETag',etag);else if(cached?.key===before)cached=undefined;
+ if(before===after.catalog&&version.media===after.media&&variantUnchanged)headers.set('ETag',etag);else if(before!==after.catalog&&cached?.key===before)cached=undefined;
  return Response.json(data,{headers});
 }
 

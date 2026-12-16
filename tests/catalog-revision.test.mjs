@@ -23,6 +23,15 @@ test('stock, product and taxonomy mutations immediately invalidate old validator
  etag=response.headers.get('ETag');await client.execute({sql:"UPDATE products SET status='draft' WHERE id=?",args:[id]});response=await get(url,etag);assert.equal(response.status,200);
  etag=response.headers.get('ETag');await client.execute("UPDATE catalog_features SET label=label||' ' WHERE id=(SELECT id FROM catalog_features LIMIT 1)");response=await get(url,etag);assert.equal(response.status,200);
 });
+test('ready media changes refresh the HTTP validator while reusing the unchanged raw catalog snapshot',async()=>{
+ await seed();const first=await get(),body=await first.json(),etag=first.headers.get('ETag'),stamp=await m.catalogStamp();
+ const key=crypto.randomUUID();await client.execute({sql:"INSERT INTO photo_public_derivatives VALUES(?,?,?,'ready',?,?,?,?,?)",args:[key,'thumb','preview-v1',crypto.randomUUID(),'simulation.webp','https://simulation.public.blob.vercel-storage.com/simulation.webp',123,now]});
+ assert.equal(await m.catalogStamp(),stamp);queries=[];
+ const refreshed=await get(url,etag);assert.equal(refreshed.status,200);assert.notEqual(refreshed.headers.get('ETag'),etag);assert.deepEqual(await refreshed.json(),body);
+ assert.equal(queries.length,2);assert.ok(queries.every(q=>q.includes('FROM catalog_revision')));
+ assert.equal((await get(url,refreshed.headers.get('ETag'))).status,304);
+ await client.execute({sql:'DELETE FROM photo_public_derivatives WHERE photo_key=?',args:[key]});
+});
 test('time boundaries invalidate without any write for scheduled release and SOLD seven/thirty day transitions',async()=>{
  const {id}=await seed();await client.execute({sql:'UPDATE products SET orderable_at=? WHERE id=?',args:[new Date(now+10000).toISOString(),id]});let stamp=await m.catalogStamp();now+=10001;assert.notEqual(await m.catalogStamp(),stamp);
  await client.execute({sql:'UPDATE products SET sold_at=? WHERE id=?',args:[new Date(now).toISOString(),id]});stamp=await m.catalogStamp();now+=7*86400000+2;assert.notEqual(await m.catalogStamp(),stamp);stamp=await m.catalogStamp();now+=23*86400000;assert.notEqual(await m.catalogStamp(),stamp);

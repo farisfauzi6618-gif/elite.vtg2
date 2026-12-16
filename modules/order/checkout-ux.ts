@@ -1,5 +1,6 @@
 import type {ShippingLocation} from './shipping-types';
-export type CheckoutPreview={productId:string;groupId:string;name:string;brand:string;label:string;quantity:number;unitPrice:number;photoKey:string|null};
+import type {PhotoUrls} from '@/modules/catalog/photo-url';
+export type CheckoutPreview={productId:string;groupId:string;name:string;brand:string;label:string;quantity:number;unitPrice:number;photoKey:string|null;photoUrls?:PhotoUrls};
 export type Recipient={name:string;phone:string;address:string;postcode:string};
 export type Draft={recipient:Recipient;destination:ShippingLocation|null;shippingPayment:'prepaid'|'collect';paymentMethod:'bca_transfer'|'qris_dana';requestKey:string;expiresAt:number;flowId?:string;editingInvoice?:string;manual?:{items:string[];amount:string};deposit?:string};
 export const DRAFT_TTL=30*60000;

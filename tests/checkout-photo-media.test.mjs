@@ -1,0 +1,20 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {build} from 'esbuild';
+import {createElement} from 'react';
+import {renderToStaticMarkup} from 'react-dom/server';
+import {mkdir,rm} from 'node:fs/promises';
+import {pathToFileURL} from 'node:url';
+import path from 'node:path';
+await mkdir('.test-runtime/tests',{recursive:true});
+const file=path.resolve('.test-runtime/tests/checkout-photo-media.mjs');
+await build({stdin:{contents:"export {CheckoutProductSummary} from './components/checkout-product-summary';",resolveDir:process.cwd(),loader:'tsx'},bundle:true,platform:'node',format:'esm',packages:'external',jsx:'automatic',outfile:file,plugins:[{name:'link',setup(b){b.onResolve({filter:/^next\/link$/},()=>({path:'next/link.js',external:true}))}}]});
+const {CheckoutProductSummary}=await import(pathToFileURL(file));test.after(()=>rm(file,{force:true}));
+test('checkout uses only a validated ready thumbnail without changing purchase choices or amounts',()=>{
+ const key='11111111-2222-4333-8444-555555555555',url=`https://simulation.public.blob.vercel-storage.com/products/preview-v1/${key}/thumb-aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee.webp`;
+ const item={productId:'piece',groupId:'size',name:'SIMULATED shirt',brand:'Uniqlo',label:'M',quantity:2,unitPrice:215000,photoKey:key};
+ const html=renderToStaticMarkup(createElement(CheckoutProductSummary,{items:[{...item,photoUrls:{[key]:{thumb:url}}}],loading:false}));
+ assert.ok(html.includes(url));assert.match(html,/SIMULATED shirt/);assert.match(html,/2 pcs/);assert.match(html,/430\.000/);assert.match(html,/Ubah pilihan/);assert.match(html,/width="52"/);assert.match(html,/loading="lazy"/);
+ const unsafe=renderToStaticMarkup(createElement(CheckoutProductSummary,{items:[{...item,photoUrls:{[key]:{thumb:'https://untrusted.invalid/photo.webp'}}}],loading:false}));
+ assert.match(unsafe,/\/api\/product-images\//);assert.doesNotMatch(unsafe,/untrusted\.invalid/);
+});

@@ -11,7 +11,7 @@ import {migrate} from '../scripts/migration-core.mjs';
 const dir=await mkdtemp(path.join(os.tmpdir(),'elite-public-media-'));
 Object.assign(process.env,{TURSO_DATABASE_URL:'file:'+path.join(dir,'fixture.db'),TURSO_AUTH_TOKEN:'',SITE_ORIGIN:'https://elite.test',STORAGE_DRIVER:'local',LOCAL_STORAGE_PATH:path.join(dir,'files'),BLOB_READ_WRITE_TOKEN:'',BLOB_STORE_ID:'',PRODUCT_MEDIA_READ_WRITE_TOKEN:'SIMULATED_PUBLIC_STORE',PRODUCT_MEDIA_DISABLED:'',VERCEL_ENV:'production'});delete process.env.VERCEL;
 await mkdir('.test-runtime/tests',{recursive:true});const output=path.resolve('.test-runtime/tests/public-product-media.mjs');
-await build({stdin:{contents:`import {publicProductMediaUrl as mediaUrl} from './modules/catalog/public-product-media';import {photoPreview} from './modules/catalog/photo-preview';export {PUBLIC_MEDIA_FILE_LIMIT,PUBLIC_MEDIA_TOTAL_LIMIT,withdrawPublicProductMedia,retryWithdrawnProductMedia} from './modules/catalog/public-product-media';export const publicProductMediaUrl=(key,size)=>mediaUrl(key,size,photoPreview);export {getSqlClient} from './lib/database';export {storage} from './lib/storage';export {GET as publicImage} from './app/api/product-images/[key]/route';export {saveProduct} from './modules/catalog/catalog-service';export {trashProduct} from './modules/catalog/product-trash';export {readProduct} from './modules/catalog/server';export {withReadyProductMedia} from './modules/catalog/ready-product-media';export {publicPhotoUrl} from './modules/catalog/photo-url';export {calls,reset,configure} from '@vercel/blob';`,resolveDir:process.cwd(),loader:'ts'},bundle:true,platform:'node',format:'esm',packages:'external',outfile:output,banner:{js:"import {createRequire} from 'node:module';const require=createRequire(import.meta.url);"},plugins:[{name:'isolate',setup(b){b.onResolve({filter:/^next\/(headers|navigation)$/},a=>({path:a.path+'.js',external:true}));b.onResolve({filter:/^@vercel\/blob$/},()=>({path:'mock',namespace:'blob'}));b.onLoad({filter:/.*/,namespace:'blob'},()=>({loader:'js',contents:`export const calls=[];let options={};export function reset(){calls.length=0;options={};}export function configure(value){options=value;}export class BlobNotFoundError extends Error{};export async function put(key,bytes,opts){calls.push({operation:'put',key,bytes:Buffer.from(bytes),options:opts});await options.beforePut?.();if(options.failPut)throw Error('SIMULATED outage');return {url:options.badUrl?'https://untrusted.invalid/image.webp':'https://simulation.public.blob.vercel-storage.com/'+key};}export async function del(key,opts){calls.push({operation:'del',key,options:opts});if(options.failDelete)throw Error('SIMULATED deletion outage');}export async function head(){throw Error('Unexpected head');}export async function get(){throw Error('Unexpected original Blob read');}` }));}}]});
+await build({stdin:{contents:`import {publicProductMediaUrl as mediaUrl} from './modules/catalog/public-product-media';import {photoPreview} from './modules/catalog/photo-preview';export {productCoverMediaJobs,prepareProductCoverMedia} from './modules/catalog/prepare-product-media';export {PUBLIC_MEDIA_FILE_LIMIT,PUBLIC_MEDIA_TOTAL_LIMIT,PUBLIC_MEDIA_COVER_RESERVE,withdrawPublicProductMedia,retryWithdrawnProductMedia} from './modules/catalog/public-product-media';export const publicProductMediaUrl=(key,size)=>mediaUrl(key,size,photoPreview);export {getSqlClient} from './lib/database';export {storage} from './lib/storage';export {GET as publicImage} from './app/api/product-images/[key]/route';export {saveProduct} from './modules/catalog/catalog-service';export {trashProduct} from './modules/catalog/product-trash';export {readProduct} from './modules/catalog/server';export {withReadyProductMedia} from './modules/catalog/ready-product-media';export {publicPhotoUrl} from './modules/catalog/photo-url';export {calls,reset,configure} from '@vercel/blob';`,resolveDir:process.cwd(),loader:'ts'},bundle:true,platform:'node',format:'esm',packages:'external',outfile:output,banner:{js:"import {createRequire} from 'node:module';const require=createRequire(import.meta.url);"},plugins:[{name:'isolate',setup(b){b.onResolve({filter:/^next\/(headers|navigation)$/},a=>({path:a.path+'.js',external:true}));b.onResolve({filter:/^@vercel\/blob$/},()=>({path:'mock',namespace:'blob'}));b.onLoad({filter:/.*/,namespace:'blob'},()=>({loader:'js',contents:`export const calls=[];let options={};export function reset(){calls.length=0;options={};}export function configure(value){options=value;}export class BlobNotFoundError extends Error{};export async function put(key,bytes,opts){calls.push({operation:'put',key,bytes:Buffer.from(bytes),options:opts});await options.beforePut?.();if(options.failPut)throw Error('SIMULATED outage');return {url:options.badUrl?'https://untrusted.invalid/image.webp':'https://simulation.public.blob.vercel-storage.com/'+key};}export async function del(key,opts){calls.push({operation:'del',key,options:opts});if(options.failDelete)throw Error('SIMULATED deletion outage');}export async function head(){throw Error('Unexpected head');}export async function get(){throw Error('Unexpected original Blob read');}` }));}}]});
 const m=await import(pathToFileURL(output)),client=m.getSqlClient();await migrate(client,new URL('../migrations/',import.meta.url));
 let key,id;
 const pixels=Buffer.alloc(1400*1700*3);let random=456;for(let i=0;i<pixels.length;i++){random=(random*1664525+1013904223)>>>0;pixels[i]=random>>>24}
@@ -81,7 +81,7 @@ test('withdrawing a gallery deletes its presets in one Blob batch rather than se
  await client.execute({sql:"UPDATE products SET status='draft' WHERE id=?",args:[id]});await m.withdrawPublicProductMedia([key]);
  const deletes=m.calls.filter(call=>call.operation==='del');assert.equal(deletes.length,1);assert.equal(deletes[0].key.length,3);assert.equal((await client.execute('SELECT * FROM photo_public_derivatives')).rows.length,0);
 });
-test('128 MiB budget uses an atomic lease reservation and gracefully retains old delivery when full',async()=>{
+test('256 MiB budget uses an atomic lease reservation and gracefully retains old delivery when full',async()=>{
  await client.execute({sql:"INSERT INTO photo_public_derivatives VALUES(?,?,?,'ready',?,?,?, ?,?)",args:[crypto.randomUUID(),'card','preview-v1',crypto.randomUUID(),'simulation.webp','https://simulation.public.blob.vercel-storage.com/simulation.webp',m.PUBLIC_MEDIA_TOTAL_LIMIT,Date.now()]});assert.equal(await m.publicProductMediaUrl(key,'thumb'),null);assert.equal(m.calls.length,0);
 });
 test('small/undecodable originals and overly large renditions never get copied into public storage',async()=>{
@@ -129,4 +129,56 @@ test('ready media uses complete primary-key lookups instead of the state cleanup
  // The live publication gate still applies to a previously ready rendition.
  await client.execute({sql:"UPDATE products SET status='draft' WHERE id=?",args:[id]});
  assert.equal((await m.withReadyProductMedia([result]))[0].photoUrls[key],undefined);
+});
+
+async function fillBudget(bytes){await client.execute({sql:"INSERT INTO photo_public_derivatives VALUES(?,?,?,'ready',?,?,?, ?,?)",args:[crypto.randomUUID(),'card','preview-v1',crypto.randomUUID(),'simulation.webp','https://simulation.public.blob.vercel-storage.com/simulation.webp',bytes,Date.now()]})}
+async function countWriteTransactions(work){const original=client.transaction;let count=0;client.transaction=function(...args){count++;return original.apply(this,args)};try{await work();return count}finally{client.transaction=original}}
+test('the formerly saturated 128 MiB production occupancy can now admit a new cover without deleting anything',async()=>{
+ await fillBudget(133802990);assert.equal(m.PUBLIC_MEDIA_TOTAL_LIMIT,256*1024*1024);
+ assert.ok(await m.publicProductMediaUrl(key,'cardSmall'));
+ assert.equal((await client.execute('SELECT COUNT(*) n FROM photo_public_derivatives')).rows[0].n,2);
+ assert.equal((await client.execute('SELECT qty FROM size_groups')).rows[0].qty,1);
+ assert.deepEqual(Buffer.from(await (await m.storage.get(key)).arrayBuffer()),original);
+});
+test('detail reservations preserve 32 MiB of cover headroom while cards can still be prepared',async()=>{
+ await fillBudget(m.PUBLIC_MEDIA_TOTAL_LIMIT-m.PUBLIC_MEDIA_COVER_RESERVE-m.PUBLIC_MEDIA_FILE_LIMIT+1);
+ const writes=await countWriteTransactions(async()=>assert.equal(await m.publicProductMediaUrl(key,'detail'),null));
+ assert.equal(writes,0);assert.ok(await m.publicProductMediaUrl(key,'thumb'));assert.equal(m.calls.filter(c=>c.operation==='put').length,1);
+});
+test('a full budget does not acquire write transactions or repeatedly check capacity for the same missing rendition',async()=>{
+ await fillBudget(m.PUBLIC_MEDIA_TOTAL_LIMIT);const execute=client.execute;let capacityReads=0;
+ client.execute=function(query,...rest){if(query==='SELECT bytes FROM photo_public_budget WHERE id=1')capacityReads++;return execute.call(this,query,...rest)};
+ try{const count=await countWriteTransactions(async()=>{for(let i=0;i<5;i++)assert.equal(await m.publicProductMediaUrl(key,'thumb'),null)});assert.equal(count,0);assert.equal(capacityReads,1);assert.equal(m.calls.length,0)}finally{client.execute=execute}
+});
+test('the atomic in-transaction check still prevents an overshoot when the early budget read is stale',async()=>{
+ await fillBudget(m.PUBLIC_MEDIA_TOTAL_LIMIT);const execute=client.execute;let stale=false;
+ client.execute=function(query,...rest){if(query==='SELECT bytes FROM photo_public_budget WHERE id=1'&&!stale){stale=true;return Promise.resolve({rows:[{bytes:0}]})}return execute.call(this,query,...rest)};
+ try{assert.equal(await m.publicProductMediaUrl(key,'cardSmall'),null);assert.equal(m.calls.filter(c=>c.operation==='put').length,0);assert.equal(Number((await execute.call(client,'SELECT bytes FROM photo_public_budget WHERE id=1')).rows[0].bytes),m.PUBLIC_MEDIA_TOTAL_LIMIT)}finally{client.execute=execute}
+});
+test('short retry cooldown recovers after an outage, and ready assets from another instance immediately bypass the cooldown',async t=>{
+ t.mock.timers.enable({apis:['Date'],now:Date.now()});m.configure({failPut:true});assert.equal(await m.publicProductMediaUrl(key,'thumb'),null);
+ m.configure({});assert.equal(await m.publicProductMediaUrl(key,'thumb'),null);assert.equal(m.calls.filter(c=>c.operation==='put').length,1);
+ t.mock.timers.tick(10001);const url=await m.publicProductMediaUrl(key,'thumb');assert.ok(url);
+ assert.equal(m.calls.filter(c=>c.operation==='put').length,2);
+ const second=await seed();m.configure({failPut:true});assert.equal(await m.publicProductMediaUrl(second.key,'thumb'),null);
+ const pathname=`products/preview-v1/${second.key}/thumb-${crypto.randomUUID()}.webp`,ready='https://simulation.public.blob.vercel-storage.com/'+pathname;
+ await client.execute({sql:"INSERT INTO photo_public_derivatives VALUES(?,?,?,'ready',?,?,?,?,?)",args:[second.key,'thumb','preview-v1',crypto.randomUUID(),pathname,ready,123,Date.now()]});
+ assert.equal(await m.publicProductMediaUrl(second.key,'thumb'),ready);
+ await client.execute({sql:"UPDATE products SET status='draft' WHERE id=?",args:[second.id]});assert.equal(await m.publicProductMediaUrl(second.key,'thumb'),null);
+});
+test('a source that cannot produce an eligible public rendition is not repeatedly leased and transformed',async()=>{
+ const small=await seed('published',await sharp({create:{width:80,height:120,channels:3,background:'#082039'}}).jpeg().toBuffer());
+ const count=await countWriteTransactions(async()=>{for(let i=0;i<4;i++)assert.equal(await m.publicProductMediaUrl(small.key,'thumb'),null)});
+ assert.equal(count,1);assert.equal(m.calls.filter(c=>c.operation==='put').length,0);
+});
+test('cover preparation is bounded, skips detail/gallery originals and preserves unpublished/stockless colors',async()=>{
+ const p=await m.readProduct(id);const gallery=await seed('draft'),inactive=await seed('draft');
+ const product={...p,photoKeys:[key,gallery.key],colorVariants:[{id:'active',active:true,photoKey:gallery.key},{id:'inactive',active:false,photoKey:inactive.key}],groups:[...p.groups,{id:'active-stock',colorVariantId:'active',qty:1},{id:'hidden-stock',colorVariantId:'inactive',qty:1}]};
+ const jobs=m.productCoverMediaJobs(product);assert.ok(jobs.length<=6);assert.ok(jobs.every(j=>j.size!=='detail'&&j.key!==inactive.key));assert.deepEqual(jobs.slice(0,2).map(j=>j.size),['cardSmall','cardSmall']);
+ assert.deepEqual(m.productCoverMediaJobs({...product,status:'draft'}),[]);assert.deepEqual(m.productCoverMediaJobs({...product,groups:[]}),[]);
+ const beforeOriginal=Buffer.from(await (await m.storage.get(key)).arrayBuffer());await m.prepareProductCoverMedia(p);
+ const rows=(await client.execute('SELECT photo_key,preset FROM photo_public_derivatives')).rows;
+ assert.deepEqual(new Set(rows.map(r=>r.preset)),new Set(['cardSmall','thumb','card']));assert.ok(rows.every(r=>r.photo_key===key));
+ const puts=m.calls.filter(c=>c.operation==='put').length;await m.prepareProductCoverMedia(p);assert.equal(m.calls.filter(c=>c.operation==='put').length,puts);
+ assert.deepEqual(Buffer.from(await (await m.storage.get(key)).arrayBuffer()),beforeOriginal);
 });

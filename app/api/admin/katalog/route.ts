@@ -1,3 +1,4 @@
+import {prepareProductCoverMedia} from '@/modules/catalog/prepare-product-media';
 import {adminPhotoSelection} from '@/modules/catalog/admin-photo-selection';
 import {trashProduct,restoreProduct} from '@/modules/catalog/product-trash';
 import {after} from 'next/server.js';
@@ -28,8 +29,8 @@ export async function POST(request:Request){return boundary(async()=>{const user
  case 'soldVisibility':return response({product:await setSoldVisibility(data)});
  case 'manualImport':
  case 'instagramImport':throw new AppError(410,'Impor caption dan Instagram sudah dihapus. Tambahkan barang melalui formulir manual.');
- case 'save':return response({product:await saveProduct(data,user.userId),history:await readHistory(textValue(data.id,100))});
- case 'stock':{const result=await changeStock(data,user.userId);return response({...result,history:await readHistory(result.product.id)})}
+ case 'save':{const product=await saveProduct(data,user.userId);if(publicMediaEnabled())after(()=>prepareProductCoverMedia(product));return response({product,history:await readHistory(product.id)})}
+ case 'stock':{const result=await changeStock(data,user.userId);if(result.changed&&publicMediaEnabled())after(()=>prepareProductCoverMedia(result.product));return response({...result,history:await readHistory(result.product.id)})}
  case 'undo':{const p=await undoStock(data,user.userId);return response({product:p,history:await readHistory(p.id)})}
  case 'checkInstagram':await requireOwner(request);throw new AppError(410,'Koneksi impor Instagram sudah dinonaktifkan. Gunakan formulir barang manual.');
  default:throw new AppError(400,'Aksi tidak dikenal.');
