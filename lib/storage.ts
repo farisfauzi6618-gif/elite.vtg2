@@ -68,12 +68,12 @@ export const storage = {
       token: process.env.BLOB_READ_WRITE_TOKEN,
     });
   },
-  async get(key: string, options?: { useCache?: boolean }) {
+  async get(key: string, options?: { useCache?: boolean; abortSignal?: AbortSignal }) {
     safeKey(key);
     if (local()) {
       const dest = path.join(localRoot(), key);
       try {
-        const bytes = await readFile(dest);
+        const bytes = await readFile(dest, { signal: options?.abortSignal });
         const meta = JSON.parse(await readFile(dest + '.meta.json', 'utf8')) as { contentType: string };
         return { size: bytes.byteLength, body: new Uint8Array(bytes), httpMetadata: { contentType: meta.contentType }, arrayBuffer: async () => new Uint8Array(bytes).buffer };
       } catch (error) {
@@ -83,7 +83,7 @@ export const storage = {
     }
     // Only immutable, already-published product photos opt in. Sensitive assets and
     // QRIS keep consistent reads; authentication never leaves the server.
-    const result = await get('elite/' + key, { access: 'private', useCache: options?.useCache === true, token: process.env.BLOB_READ_WRITE_TOKEN });
+    const result = await get('elite/' + key, { access: 'private', useCache: options?.useCache === true, abortSignal: options?.abortSignal, token: process.env.BLOB_READ_WRITE_TOKEN });
     if (!result?.stream) return null;
     const body = result.stream;
     return { size: result.blob.size, body, httpMetadata: { contentType: result.blob.contentType || 'application/octet-stream' }, arrayBuffer: () => new Response(body).arrayBuffer() };

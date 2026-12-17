@@ -125,9 +125,13 @@ export async function publicProductImageResponse(request:Request,key:string,load
  });
  const etag=headers.get('ETag')!;
  if(request.headers.get('if-none-match')?.split(',').some(value=>value.trim()==='*'||value.trim().replace(/^W\//,'')===etag.replace(/^W\//,'')))return new Response(null,{status:304,headers});
- const direct=await resolvePublishedMediaUrl(key,size as PhotoPreviewSize,loadPreview);
+ // Reuse this request's load result even if publishing fails. A timed-out
+ // source must not start a second full read before the fallback can respond.
+ let pendingPreview:Promise<PhotoBytes|null>|undefined;
+ const preview=()=>pendingPreview??=loadPreview(key,size as PhotoPreviewSize);
+ const direct=await resolvePublishedMediaUrl(key,size as PhotoPreviewSize,preview);
  if(direct){headers.set('Location',direct);headers.set('Cache-Control','private, max-age=60');return new Response(null,{status:307,headers})}
- const image=await loadPreview(key,size as PhotoPreviewSize);
+ const image=await preview();
  if(!image)throw new AppError(404,'Foto tidak ditemukan.');
  headers.set('Content-Type',image.contentType);
  return new Response(image.body as BodyInit,{headers});
