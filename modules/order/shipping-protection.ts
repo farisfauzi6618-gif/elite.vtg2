@@ -62,6 +62,7 @@ export async function protectShippingQuotes(quotes:ShippingQuote[],value:number,
 }
 
 export function protectionFields(quote:ShippingQuote,value:number,config:ProtectionConfig,existing?:Order|null):ProtectionFields{
+ if(quote.country==='MY')return {...legacyProtection};
  // Saved invoices keep their accounting when the program is activated later.
  if(existing&&existing.shipping_protection_fee==null)return {...legacyProtection};
  const required=config.enabled||existing?.shipping_protection_fee!=null,p=quote.protection;

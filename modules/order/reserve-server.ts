@@ -80,6 +80,7 @@ export async function reserveSummary(o:Order):Promise<ReserveSummary|null>{
 }
 export async function publicReserveOrder(o:Order){return {...publicOrder(o),reservation:await reserveSummary(o)}}
 export async function createReserveOrder(r:Request,v:{name:string;phone:string;address:string;postcode:string;item:string;quantity:number;items:string[];itemAmount:number},linked:CatalogQuote,quote:ShippingQuote,amount:unknown,paymentMethod:string,catalogToken:string,selectedReward:unknown='none',expectedDiscount?:unknown,expectedVoucher?:unknown,expectedCampaign?:unknown){
+ if(quote.country==='MY')throw new AppError(409,'Reserve/DP belum tersedia untuk Malaysia.');
  let choice:string;
  try{choice=rewardChoice(selectedReward)}catch{throw new AppError(400,'Pilihan reward tidak valid.');}
  if((expectedDiscount!==undefined&&(typeof expectedDiscount!=='number'||!Number.isSafeInteger(expectedDiscount)||expectedDiscount<0))||

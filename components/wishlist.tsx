@@ -1,4 +1,5 @@
 'use client';
+import {useI18n} from '@/components/i18n';
 
 import {createContext,useContext,useEffect,useRef,useState,type ReactNode} from 'react';
 import {Heart,ChevronLeft,ChevronRight} from 'lucide-react';
@@ -45,15 +46,15 @@ export function WishlistProvider({children}:{children:ReactNode}){
   return <WishlistContext.Provider value={{ids,ready,persistent,notice,toggle,remove}}>{children}<p className="sr-only" role="status" aria-live="polite">{notice}</p></WishlistContext.Provider>;
 }
 
-export function WishlistButton({product,compact=false}:{product:Pick<Product,'id'|'name'>;compact?:boolean}){
+export function WishlistButton({product,compact=false}:{product:Pick<Product,'id'|'name'>;compact?:boolean}){const {t}=useI18n();
   const wishlist=useContext(WishlistContext);if(!wishlist)return null;
   const saved=wishlist.ids.includes(product.id);
-  return <button type="button" className={'wishlist-save'+(compact?' wishlist-save-card':'')} disabled={!wishlist.ready} aria-pressed={saved} aria-label={(saved?'Hapus dari wishlist: ':'Simpan ke wishlist: ')+product.name} onClick={()=>wishlist.toggle(product.id)}>
-    <Heart size={19} strokeWidth={1.5} fill={saved?'currentColor':'none'} aria-hidden="true"/>{!compact&&(saved?'Tersimpan':'Simpan')}
+  return <button type="button" className={'wishlist-save'+(compact?' wishlist-save-card':'')} disabled={!wishlist.ready} aria-pressed={saved} aria-label={t(saved?'Hapus dari wishlist: ':'Simpan ke wishlist: ')+product.name} onClick={()=>wishlist.toggle(product.id)}>
+    <Heart size={19} strokeWidth={1.5} fill={saved?'currentColor':'none'} aria-hidden="true"/>{!compact&&t(saved?'Tersimpan':'Simpan')}
   </button>;
 }
 
-export function WishlistPanel({onNavigate}:{onNavigate:()=>void}){
+export function WishlistPanel({onNavigate}:{onNavigate:()=>void}){const {t}=useI18n();
   const wishlist=useContext(WishlistContext);
   const [open,setOpen]=useState(false),[page,setPage]=useState(1),[retry,setRetry]=useState(0),[loading,setLoading]=useState(false),[error,setError]=useState(''),[products,setProducts]=useState<Product[]>([]);
   const reader=useRef(createCatalogReader()).current;
@@ -67,18 +68,18 @@ export function WishlistPanel({onNavigate}:{onNavigate:()=>void}){
   },[open,signature,retry,reader]);
   if(!wishlist)return null;
   const byId=new Map(products.map(product=>[product.id,product]));
-  return <Sheet open={open} onOpenChange={value=>{setOpen(value);if(value)setPage(1)}}><SheetTrigger asChild><button type="button" className="wishlist-open" aria-label={'Buka wishlist, '+wishlist.ids.length+' barang'}><Heart size={18} strokeWidth={1.5} aria-hidden="true"/><span>Wishlist</span>{wishlist.ids.length>0&&<small aria-hidden="true">{wishlist.ids.length}</small>}</button></SheetTrigger>
-    <SheetContent className="wishlist-sheet"><SheetHeader><SheetTitle>Wishlist Anda</SheetTitle><SheetDescription>Disimpan di browser ini. Toko melihat jumlah penyimpanan per produk. Stok tetap tersedia untuk pembeli lain.</SheetDescription></SheetHeader>
-      {!wishlist.persistent&&<p className="wishlist-notice" role="status">Browser tidak mengizinkan penyimpanan. Wishlist hanya tersedia selama halaman ini terbuka.</p>}
+  return <Sheet open={open} onOpenChange={value=>{setOpen(value);if(value)setPage(1)}}><SheetTrigger asChild><button type="button" className="wishlist-open" aria-label={t('Buka wishlist, ')+wishlist.ids.length+t(' barang')}><Heart size={18} strokeWidth={1.5} aria-hidden="true"/><span>{t("Wishlist")}</span>{wishlist.ids.length>0&&<small aria-hidden="true">{wishlist.ids.length}</small>}</button></SheetTrigger>
+    <SheetContent className="wishlist-sheet"><SheetHeader><SheetTitle>{t("Wishlist Anda")}</SheetTitle><SheetDescription>{t("Disimpan di browser ini. Toko melihat jumlah penyimpanan per produk. Stok tetap tersedia untuk pembeli lain.")}</SheetDescription></SheetHeader>
+      {!wishlist.persistent&&<p className="wishlist-notice" role="status">{t("Browser tidak mengizinkan penyimpanan. Wishlist hanya tersedia selama halaman ini terbuka.")}</p>}
       {wishlist.notice&&<p className="wishlist-notice" role="status">{wishlist.notice}</p>}
-      {!wishlist.ids.length?<div className="wishlist-empty"><Heart size={25} strokeWidth={1.3} aria-hidden="true"/><h3>Simpan yang Anda suka.</h3><p>Ketuk ikon hati pada produk untuk melihatnya lagi di sini.</p><button type="button" className="button secondary" onClick={()=>setOpen(false)}>Lanjut belanja</button></div>:loading?<p className="wishlist-loading" role="status">Memuat pilihan Anda…</p>:error?<div className="wishlist-error" role="alert"><p>{error}</p><button type="button" className="button secondary" onClick={()=>setRetry(value=>value+1)}>Coba lagi</button></div>:<ul className="wishlist-items">{selection.ids.map(id=>{
+      {!wishlist.ids.length?<div className="wishlist-empty"><Heart size={25} strokeWidth={1.3} aria-hidden="true"/><h3>{t("Simpan yang Anda suka.")}</h3><p>{t("Ketuk ikon hati pada produk untuk melihatnya lagi di sini.")}</p><button type="button" className="button secondary" onClick={()=>setOpen(false)}>{t("Lanjut belanja")}</button></div>:loading?<p className="wishlist-loading" role="status">{t("Memuat pilihan Anda…")}</p>:error?<div className="wishlist-error" role="alert"><p>{t(error)}</p><button type="button" className="button secondary" onClick={()=>setRetry(value=>value+1)}>{t("Coba lagi")}</button></div>:<ul className="wishlist-items">{selection.ids.map(id=>{
         const product=byId.get(id),status=product?(isSold(product)?'SOLD':isReserved(product)?'RESERVED':orderingLocked(product)?'Segera hadir':''):'';
         return <li key={id} className="wishlist-item">{product?<>
-          <a className="wishlist-product" href={'/produk/'+encodeURIComponent(id)} onClick={onNavigate}>{product.photoKey?<img src={publicPhotoUrl(product.photoKey,'thumb',product.photoUrls)} alt="" width={64} height={80} loading="lazy" decoding="async" onError={event=>{event.currentTarget.style.visibility='hidden'}}/>:<span className="wishlist-photo-empty">E.</span>}<div>{product.brand&&<p className="wishlist-brand">{product.brand}</p>}<h3>{product.name}</h3><ProductPrice product={product}/>{status&&<span className="wishlist-availability">{status}</span>}</div></a>
-          <button type="button" className="wishlist-remove" aria-label={'Hapus '+product.name+' dari wishlist'} onClick={()=>wishlist.remove(id)}>Hapus</button>
-        </>:<><p className="wishlist-unavailable">Barang ini sudah tidak tersedia di katalog.</p><button type="button" className="wishlist-remove" aria-label="Hapus barang tidak tersedia dari wishlist" onClick={()=>wishlist.remove(id)}>Hapus</button></>}</li>;
+          <a className="wishlist-product" href={'/produk/'+encodeURIComponent(id)} onClick={onNavigate}>{product.photoKey?<img src={publicPhotoUrl(product.photoKey,'thumb',product.photoUrls)} alt="" width={64} height={80} loading="lazy" decoding="async" onError={event=>{event.currentTarget.style.visibility='hidden'}}/>:<span className="wishlist-photo-empty">{t("E.")}</span>}<div>{product.brand&&<p className="wishlist-brand">{product.brand}</p>}<h3>{product.name}</h3><ProductPrice product={product}/>{status&&<span className="wishlist-availability">{status}</span>}</div></a>
+          <button type="button" className="wishlist-remove" aria-label={t('Hapus ')+product.name+t(' dari wishlist')} onClick={()=>wishlist.remove(id)}>{t("Hapus")}</button>
+        </>:<><p className="wishlist-unavailable">{t("Barang ini sudah tidak tersedia di katalog.")}</p><button type="button" className="wishlist-remove" aria-label={t("Hapus barang tidak tersedia dari wishlist")} onClick={()=>wishlist.remove(id)}>{t("Hapus")}</button></>}</li>;
       })}</ul>}
-      {wishlist.ids.length>0&&<div className="wishlist-bottom"><p>{wishlist.ids.length} barang disimpan</p>{selection.pageCount>1&&<nav className="wishlist-pages" aria-label="Halaman wishlist"><button type="button" disabled={selection.page===1||loading} aria-label="Wishlist sebelumnya" onClick={()=>setPage(selection.page-1)}><ChevronLeft size={18}/></button><span>{selection.page} / {selection.pageCount}</span><button type="button" disabled={selection.page===selection.pageCount||loading} aria-label="Wishlist berikutnya" onClick={()=>setPage(selection.page+1)}><ChevronRight size={18}/></button></nav>}</div>}
+      {wishlist.ids.length>0&&<div className="wishlist-bottom"><p>{wishlist.ids.length} {t("barang disimpan")}</p>{selection.pageCount>1&&<nav className="wishlist-pages" aria-label={t("Halaman wishlist")}><button type="button" disabled={selection.page===1||loading} aria-label={t("Wishlist sebelumnya")} onClick={()=>setPage(selection.page-1)}><ChevronLeft size={18}/></button><span>{selection.page} {t("/ ")}{selection.pageCount}</span><button type="button" disabled={selection.page===selection.pageCount||loading} aria-label={t("Wishlist berikutnya")} onClick={()=>setPage(selection.page+1)}><ChevronRight size={18}/></button></nav>}</div>}
     </SheetContent>
   </Sheet>;
 }

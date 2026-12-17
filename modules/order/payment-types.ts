@@ -12,7 +12,8 @@ export function isPaymentMethod(value: unknown): value is PaymentMethod {
 export function storedPaymentMethod(value?: string | null): PaymentMethod {
   return value === "bca_transfer" ? value : "qris_dana";
 }
-export const paymentMethodLabel = (value?: string | null) =>
+export const paymentMethodLabel = (value?: string | null,country?:string) =>
+  country==='MY'?'Touch n go Via QRIS':
   storedPaymentMethod(value) === "bca_transfer" ? BCA_DISPLAY_NAME : "QRIS DANA";
 export const paymentStatusLabel = (order: { payment_state?: string; status: string }) =>
   order.payment_state === "payment_confirmed" ? "Dikonfirmasi pemilik" :

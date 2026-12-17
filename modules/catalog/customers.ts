@@ -1,3 +1,4 @@
+import {malaysiaPhone} from '@/modules/order/malaysia-types';
 import { scrypt, timingSafeEqual } from 'node:crypto';
 import { Buffer } from 'node:buffer';
 import { AppError, db } from '@/modules/catalog/server';
@@ -16,6 +17,7 @@ export function customerIdentity(value: unknown) {
   const identity = value.trim().toLowerCase();
   if (/^[^\s@<>]{1,64}@[^\s@<>.]+(?:\.[^\s@<>.]+)+$/.test(identity)) return { identity, email: identity, phone: null };
   const digits = identity.replace(/[\s()-]/g, '');
+  if(/^\+?60/.test(digits)){let phone;try{phone=malaysiaPhone(digits)}catch{throw new AppError(400,'Gunakan email atau nomor HP Malaysia +60 yang valid.')}return {identity:phone,email:null,phone};}
   if (!/^(?:\+62|62|0)\d{8,13}$/.test(digits)) throw new AppError(400, 'Gunakan email atau nomor HP Indonesia yang valid.');
   const phone = digits.startsWith('0') ? '+62' + digits.slice(1) : '+' + digits.replace(/^\+/, '');
   return { identity: phone, email: null, phone };

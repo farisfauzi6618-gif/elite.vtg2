@@ -1,9 +1,10 @@
 'use client';
+import {useI18n} from '@/components/i18n';
 
 import { useEffect, useRef, useState } from 'react';
 import {invoiceResumeInput,invoiceResumeDestination} from '@/modules/order/checkout-session';
 
-export default function ContinueInvoice() {
+export default function ContinueInvoice() {const {t}=useI18n();
   const started = useRef(false);
   const retry=useRef<(()=>Promise<void>)|null>(null);
   const [busy,setBusy]=useState(false);
@@ -29,9 +30,9 @@ export default function ContinueInvoice() {
     void retry.current();
   }, []);
   return <main style={{maxWidth:'32rem',margin:'3rem auto',padding:'1.25rem',lineHeight:1.6}}>
-    <h1 style={{fontSize:'1.5rem'}}>Invoice ELITE.VTG</h1>
+    <h1 style={{fontSize:'1.5rem'}}>{t("Invoice ELITE.VTG")}</h1>
     <p role={error ? 'alert' : 'status'}>{error || 'Membuka invoice Anda…'}</p>
-    {error&&retry.current&&<button type="button" className="button secondary" disabled={busy} onClick={()=>void retry.current?.()}>Coba lagi</button>}
-    {error && <p><a href="/lacak">Lacak pesanan jika bukti sudah dikirim</a> · <a href="/pesanan">Pesanan saya</a> · <a href="/">Kembali ke katalog</a></p>}
+    {error&&retry.current&&<button type="button" className="button secondary" disabled={busy} onClick={()=>void retry.current?.()}>{t("Coba lagi")}</button>}
+    {error && <p><a href="/lacak">{t("Lacak pesanan jika bukti sudah dikirim")}</a> {t("· ")}<a href="/pesanan">{t("Pesanan saya")}</a> {t("· ")}<a href="/">{t("Kembali ke katalog")}</a></p>}
   </main>;
 }

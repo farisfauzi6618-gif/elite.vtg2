@@ -19,7 +19,7 @@ export function campaignDiscount(type:'percentage'|'fixed',value:number,maximum:
 }
 export function campaignRule(c:CampaignConfig):RewardRule {return {id:c.id,label:c.name,ownerUserId:null,type:c.discountType,percentage:c.discountType==='percentage'?c.discountValue:null,fixedAmount:c.discountType==='fixed'?c.discountValue:null,minimumOrder:c.minimumPurchase,maximumDiscount:c.maximumDiscount,validFrom:c.startsAt,validUntil:c.endsAt,usageLimit:null,usageCount:0,reservedCount:0,categories:[],products:[],firstOrderOnly:false,active:true};}
 export function shippingCampaignDiscount(c:Pick<CampaignConfig,'discountType'|'discountValue'|'maximumDiscount'|'minimumPurchase'|'services'>,goods:number,q?:ShippingQuote|null){
- if(!q||q.paymentMode==='collect'||!Number.isSafeInteger(q.amount)||q.amount<=0||goods<c.minimumPurchase||q.expiresAt<=Date.now())return 0;
+ if(!q||q.country==='MY'||q.paymentMode==='collect'||!Number.isSafeInteger(q.amount)||q.amount<=0||goods<c.minimumPurchase||q.expiresAt<=Date.now())return 0;
  const key=(q.courier??'jnt')+':'+q.service.toUpperCase();if(c.services.length&&!c.services.includes(key))return 0;
  return campaignDiscount(c.discountType,c.discountValue,c.maximumDiscount,q.amount);
 }

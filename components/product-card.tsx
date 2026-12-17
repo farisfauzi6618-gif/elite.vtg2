@@ -1,4 +1,6 @@
 'use client';
+import {useI18n} from '@/components/i18n';
+
 import {brandLabel} from '@/modules/catalog/brands';
 import type {PublicCampaign} from '@/modules/order/campaign';
 import {ProductPrice} from './product-price';
@@ -11,7 +13,7 @@ import {publicPhotoUrl,nextPhotoFallback,type PhotoSize} from '@/modules/catalog
 import {isNewArrival} from '@/modules/catalog/new-arrivals';
 import {orderingLocked,scheduleLabel} from '@/modules/catalog/product-schedule';
 import {type Product, availableGroups, FITS,isSold,isReserved} from '@/modules/catalog/catalog-types';
-export function ProductCard({product:parent, onNavigate,campaign,campaignNow,now=Date.now()}: {campaign?:PublicCampaign|null;campaignNow?:number;now?:number;product: Product; onNavigate: () => void}) {
+export function ProductCard({product:parent, onNavigate,campaign,campaignNow,now=Date.now()}: {campaign?:PublicCampaign|null;campaignNow?:number;now?:number;product: Product; onNavigate: () => void}) {const {t}=useI18n();
   const [color,setColor]=useState<string|null>(null);
   const [showAllColors,setShowAllColors]=useState(false);
   const selection=productColorSelection(parent,color);
@@ -30,26 +32,26 @@ export function ProductCard({product:parent, onNavigate,campaign,campaignNow,now
     return [value.toLowerCase(), value];
   })).values()].filter(Boolean);
   const condition = conditions.length > 1 ? 'Kondisi bervariasi' : conditions[0] || 'Kondisi belum tercantum';
-  const image=<div className="product-photo">{reserved?<span className="sold-badge">RESERVED</span>:sold?<span className="sold-badge">SOLD</span>:orderingLocked(product,now)?<span className="scheduled-badge">Segera hadir</span>:isNewArrival(product,now)&&<span className="new-in-badge">NEW IN</span>}
-        {product.photoKey ? <picture>{!failed&&<source media="(max-width: 600px)" srcSet={publicPhotoUrl(product.photoKey,'cardSmall',product.photoUrls)}/>}<img src={failed?.src??publicPhotoUrl(product.photoKey,'card',product.photoUrls)} ref={image=>{if(image?.complete&&image.naturalWidth===0)recoverCardPhoto(image)}} onError={event=>recoverCardPhoto(event.currentTarget)} alt="" width="600" height="750" loading="lazy" decoding="async"/></picture> : <span className="product-photo-empty">ELITE.VTG</span>}
+  const image=<div className="product-photo">{reserved?<span className="sold-badge">{t("RESERVED")}</span>:sold?<span className="sold-badge">{t("SOLD")}</span>:orderingLocked(product,now)?<span className="scheduled-badge">{t("Segera hadir")}</span>:isNewArrival(product,now)&&<span className="new-in-badge">{t("NEW IN")}</span>}
+        {product.photoKey ? <picture>{!failed&&<source media="(max-width: 600px)" srcSet={publicPhotoUrl(product.photoKey,'cardSmall',product.photoUrls)}/>}<img src={failed?.src??publicPhotoUrl(product.photoKey,'card',product.photoUrls)} ref={image=>{if(image?.complete&&image.naturalWidth===0)recoverCardPhoto(image)}} onError={event=>recoverCardPhoto(event.currentTarget)} alt="" width="600" height="750" loading="lazy" decoding="async"/></picture> : <span className="product-photo-empty">{t("ELITE.VTG")}</span>}
       </div>;
   const info=<div className="product-info">
         <div className="product-card-meta">
           {product.brand && <p className="product-brand">{brandLabel(product.brand)}</p>}
-          <p className="product-card-size">Size {sizes.length ? sizes.join(' / ') : 'belum tercantum'}</p>
+          <p className="product-card-size">{t("Size ")}{sizes.length ? sizes.join(' / ') : t('belum tercantum')}</p>
         </div>
         <h2>{product.name}</h2>
         <ProductPrice product={product} campaign={campaign} now={Math.max(now,campaignNow??now)}/>
-        <p className="product-card-condition" aria-label={'Kondisi: ' + condition}>{condition}</p>
-      {!sold&&orderingLocked(product,now)&&<p className="product-card-schedule">Buka {scheduleLabel(product.orderableAt!)}</p>}</div>;
+        <p className="product-card-condition" aria-label={t('Kondisi: ') + condition}>{condition}</p>
+      {!sold&&orderingLocked(product,now)&&<p className="product-card-schedule">{t("Buka ")}{scheduleLabel(product.orderableAt!)}</p>}</div>;
   const shownColors=showAllColors?selection.colors:selection.colors.slice(0,4);
   return <article className={'product-card'+(multiColor?' product-card-colors':'')+(sold?' product-sold':'')}>
-    <a className="product-card-link" href={href} onClick={onNavigate} aria-label={multiColor?'Lihat '+parent.name+(selection.selectedId?' · '+product.color:''):undefined}>
+    <a className="product-card-link" href={href} onClick={onNavigate} aria-label={multiColor?t('Lihat ')+parent.name+(selection.selectedId?' · '+product.color:''):undefined}>
       {image}{!multiColor&&info}
     </a>
     {multiColor&&<>
       <fieldset className="catalog-color-selector">
-        <legend className="sr-only">Warna {parent.name}</legend>
+        <legend className="sr-only">{t("Warna ")}{parent.name}</legend>
         <div className="catalog-color-swatches">
           {shownColors.map(variant=>{
             const available=selection.available.some(color=>color.id===variant.id);
@@ -57,9 +59,9 @@ export function ProductCard({product:parent, onNavigate,campaign,campaignNow,now
               <span style={{backgroundColor:variant.hex}}>{variant.swatchType==='IMAGE'&&variant.swatchImage&&<img src={publicPhotoUrl(variant.swatchImage,'thumb',product.photoUrls)} alt="" width={22} height={22} loading="lazy"/>}</span>
             </button>;
           })}
-          {!showAllColors&&selection.colors.length>4&&<button type="button" className="catalog-more-colors" aria-label={'Tampilkan '+(selection.colors.length-4)+' warna lainnya'} onClick={()=>setShowAllColors(true)}>+{selection.colors.length-4}</button>}
+          {!showAllColors&&selection.colors.length>4&&<button type="button" className="catalog-more-colors" aria-label={t('Tampilkan ')+(selection.colors.length-4)+t(' warna lainnya')} onClick={()=>setShowAllColors(true)}>{t("+")}{selection.colors.length-4}</button>}
         </div>
-        <p className="catalog-color-caption"><span>Color — {product.color}</span><span>{orderingLocked(parent,now)?0:selection.available.length} Colours Available</span></p>
+        <p className="catalog-color-caption"><span>{t("Color — ")}{product.color}</span><span>{orderingLocked(parent,now)?0:selection.available.length} {t("Colours Available")}</span></p>
       </fieldset>
       <a className="product-card-info-link" href={href} onClick={onNavigate}>{info}</a>
     </>}

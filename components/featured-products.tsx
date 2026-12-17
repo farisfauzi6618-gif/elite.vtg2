@@ -1,10 +1,12 @@
 'use client';
+import {useI18n} from '@/components/i18n';
+
 import type {PublicCampaign} from '@/modules/order/campaign';
 import {useEffect,useRef} from 'react';
 import {track} from '@/modules/analytics/client';
 import type {Product} from '@/modules/catalog/catalog-types';
 import {ProductCard} from './product-card';
-export function FeaturedProducts({products,now,onNavigate,campaign,campaignNow}:{campaign?:PublicCampaign|null;campaignNow?:number;products:Product[];now:number;onNavigate:()=>void}){
+export function FeaturedProducts({products,now,onNavigate,campaign,campaignNow}:{campaign?:PublicCampaign|null;campaignNow?:number;products:Product[];now:number;onNavigate:()=>void}){const {t}=useI18n();
  const root=useRef<HTMLElement>(null),seen=useRef(new Set<string>());
  const signature=products.map(p=>p.id+':'+p.featuredPosition).join('|');
  useEffect(()=>{
@@ -16,5 +18,5 @@ export function FeaturedProducts({products,now,onNavigate,campaign,campaignNow}:
   return()=>{observer.disconnect();if(timer)clearTimeout(timer);flush()};
  },[signature]);
  if(!products.length)return null;
- return <section className="featured-products" aria-label="Featured" ref={root}><h2 className="catalog-section-heading">FEATURED</h2><div className="product-grid">{products.map(p=><div key={p.id} data-featured-id={p.id} data-featured-position={p.featuredPosition??1}><ProductCard campaign={campaign} campaignNow={campaignNow} product={p} now={now} onNavigate={()=>{track('featured_product_click',{productId:p.id,position:p.featuredPosition??1});onNavigate()}}/></div>)}</div></section>;
+ return <section className="featured-products" aria-label={t("Featured")} ref={root}><h2 className="catalog-section-heading">{t("FEATURED")}</h2><div className="product-grid">{products.map(p=><div key={p.id} data-featured-id={p.id} data-featured-position={p.featuredPosition??1}><ProductCard campaign={campaign} campaignNow={campaignNow} product={p} now={now} onNavigate={()=>{track('featured_product_click',{productId:p.id,position:p.featuredPosition??1});onNavigate()}}/></div>)}</div></section>;
 }
