@@ -1,9 +1,10 @@
+import {bcaHtml,biHtml,now as fxNow,sourceFetcher} from './fixtures/malaysia-fx.mjs';
 import test,{beforeEach,after} from 'node:test';import assert from 'node:assert/strict';
 import {mkdtemp,mkdir,rm} from 'node:fs/promises';import os from 'node:os';import path from 'node:path';import {pathToFileURL} from 'node:url';import {createHash} from 'node:crypto';import {build} from 'esbuild';import {migrate} from '../scripts/migration-core.mjs';
 const dir=await mkdtemp(path.join(os.tmpdir(),'elite-malaysia-')),png=new Uint8Array(80);png.set([137,80,78,71,13,10,26,10]);
 Object.assign(process.env,{TURSO_DATABASE_URL:'file:'+path.join(dir,'fixture.db'),TURSO_AUTH_TOKEN:'',SITE_ORIGIN:'https://elite.test',CONFIG_SECRET:'a'.repeat(64),AUTH_SECRET:'b'.repeat(64),STORAGE_DRIVER:'local',LOCAL_STORAGE_PATH:path.join(dir,'files'),PAYMENT_BCA_ACCOUNT_NUMBER:'0000000000',PAYMENT_BCA_ACCOUNT_HOLDER:'SIMULATION ONLY',PAYMENT_QRIS_KEY:'qris/simulation',PAYMENT_QRIS_MIME:'image/png',PAYMENT_QRIS_MERCHANT:'SIMULATION ONLY',PAYMENT_QRIS_SHA256:createHash('sha256').update(png).digest('hex')});delete process.env.VERCEL;delete process.env.BLOB_READ_WRITE_TOKEN;delete process.env.BLOB_STORE_ID;
 await mkdir('.test-runtime/tests',{recursive:true});const file=path.resolve('.test-runtime/tests/malaysia-checkout.mjs');
-await build({stdin:{contents:`export {hashPassword} from './lib/auth/password.mjs';export {loginOwner,ownerCookie} from './lib/auth/owner';export {POST as adminShippingPost} from './app/api/admin/order/shipping/route';export {createReserveOrder} from './modules/order/reserve-server';export {orderShippingGrams} from './modules/order/order-items';export {getSqlClient} from './lib/database';export {hash,encrypt,bucket,publicOrder} from './modules/order/order-server';export * from './modules/order/malaysia-types';export * from './modules/order/malaysia-server';export {loadQuote} from './modules/order/checkout-shipping';export {POST as shippingPost} from './app/api/shipping/route';export {POST as orderPost,PATCH as orderPatch,GET as orderGet} from './app/api/order/route';export {GET as configGet} from './app/api/config/route';export {createCheckout} from './modules/catalog/checkout';export {assertJntBookingQuote} from './modules/order/fulfilment';export {updateManualProgress} from './modules/order/manual-progress';export {shippingCampaignDiscount,campaignOffers} from './modules/order/campaign';export {invoiceText,recipientText} from './modules/order/order-types';export {paymentMethodLabel} from './modules/order/payment-types';export {recipientErrors,readDraft,writeDraft,newRequestKey} from './modules/order/checkout-ux';`,resolveDir:process.cwd(),loader:'ts'},bundle:true,format:'esm',platform:'node',packages:'external',outfile:file,banner:{js:"import {createRequire} from 'node:module';const require=createRequire(import.meta.url);"},plugins:[{name:'next',setup(b){b.onResolve({filter:/^next\/(headers|navigation)$/},a=>({path:a.path+'.js',external:true}))}}]});
+await build({stdin:{contents:`export {GET as fxCron} from './app/api/cron/malaysia-rate/route';export {refreshMalaysiaFx} from './modules/order/malaysia-fx-server';export {hashPassword} from './lib/auth/password.mjs';export {loginOwner,ownerCookie} from './lib/auth/owner';export {POST as adminShippingPost} from './app/api/admin/order/shipping/route';export {createReserveOrder} from './modules/order/reserve-server';export {orderShippingGrams} from './modules/order/order-items';export {getSqlClient} from './lib/database';export {hash,encrypt,bucket,publicOrder} from './modules/order/order-server';export * from './modules/order/malaysia-types';export * from './modules/order/malaysia-server';export {loadQuote} from './modules/order/checkout-shipping';export {POST as shippingPost} from './app/api/shipping/route';export {POST as orderPost,PATCH as orderPatch,GET as orderGet} from './app/api/order/route';export {GET as configGet} from './app/api/config/route';export {createCheckout} from './modules/catalog/checkout';export {assertJntBookingQuote} from './modules/order/fulfilment';export {updateManualProgress} from './modules/order/manual-progress';export {shippingCampaignDiscount,campaignOffers} from './modules/order/campaign';export {invoiceText,recipientText} from './modules/order/order-types';export {paymentMethodLabel} from './modules/order/payment-types';export {recipientErrors,readDraft,writeDraft,newRequestKey} from './modules/order/checkout-ux';`,resolveDir:process.cwd(),loader:'ts'},bundle:true,format:'esm',platform:'node',packages:'external',outfile:file,banner:{js:"import {createRequire} from 'node:module';const require=createRequire(import.meta.url);"},plugins:[{name:'next',setup(b){b.onResolve({filter:/^next\/(headers|navigation)$/},a=>({path:a.path+'.js',external:true}))}}]});
 const m=await import(pathToFileURL(file)),db=m.getSqlClient();await migrate(db,new URL('../migrations/',import.meta.url));await m.bucket().put('qris/simulation',png,{httpMetadata:{contentType:'image/png'}});
 process.env.ADMIN_EMAIL='owner@elite.test';process.env.ADMIN_PASSWORD_HASH=await m.hashPassword('SIMULATED_ADMIN_SETTINGS_ONLY');
 const originalFetch=globalThis.fetch;globalThis.fetch=()=>{throw Error('No external shipping, payment or Telegram requests allowed in Malaysia fixtures')};
@@ -76,4 +77,59 @@ test('Malaysia enforces the 3-item / 1 kg parcel limit on server quotes, linked 
  const q=await m.malaysiaQuote(address,1000),body={...await payload(),catalogToken,quantity:4,items:Array(4).fill('SIMULATION POLO'),quoteId:q.id};const order=await post(body);assert.equal(order.status,400);assert.equal(await count('orders'),0);
  await db.execute({sql:'INSERT INTO shipping_quotes(id,payload,expires_at) VALUES(?,?,?)',args:['a'.repeat(64),JSON.stringify({...q,id:'a'.repeat(64),grams:2000}),q.expiresAt]});await assert.rejects(m.loadQuote('a'.repeat(64),'46000'),e=>e.status===400);
  assert.equal(m.orderShippingGrams(4),2000,'Indonesian weight rules remain unchanged');
+});
+
+
+async function auto(rate=4307){await enable(rate);const c=await m.malaysiaConfig();return m.saveMalaysiaConfig({enabled:true,feeMyrSen:1800,rateIdr:rate,revision:c.revision,autoRate:true})}
+
+test('automatic FX updates only new Malaysia invoices; existing amounts, shipping JSON and idempotent retries stay identical',async()=>{
+ await enable();const body=await payload(),key=m.newRequestKey(),first=await post(body,key),order=await first.json(),cookie=first.headers.get('set-cookie').split(';')[0];const before=(await db.execute({sql:'SELECT total,shipping_amount,shipping_json FROM orders WHERE id=?',args:[order.id]})).rows[0];
+ await auto();const c=await m.malaysiaConfig(),{fetcher}=sourceFetcher();const update=await m.refreshMalaysiaFx({now:fxNow,fetcher});assert.equal(update.reason,'ok');assert.equal(update.rateIdr,4432);assert.equal((await m.malaysiaConfig()).revision,c.revision+1);
+ const after=(await db.execute({sql:'SELECT total,shipping_amount,shipping_json FROM orders WHERE id=?',args:[order.id]})).rows[0];assert.deepEqual(after,before);assert.equal((await (await post(body,key)).json()).total,order.total);assert.equal((await (await m.orderGet(request('/api/order',undefined,cookie))).json()).quote.malaysia.rateIdr,4307);
+ const fresh=await post(await payload());assert.equal(fresh.status,201);const next=await fresh.json();assert.equal(next.quote.malaysia.rateIdr,4432);assert.equal(next.shipping_amount,79776);assert.equal(next.total,254776);
+ const config=await (await m.configGet(request('/api/config'))).json();assert.equal(config.malaysia.autoRate,undefined);assert.equal(config.malaysia.fx,undefined);
+});
+
+test('provider outages, partial data, stale dates and anomalies preserve the last successful rate and pricing revision',async()=>{
+ for(const options of [{bca:null,bi:null},{bca:null},{bi:biHtml('4.428,01','1 Desember 2026')},{bca:bcaHtml('6.000,00')}]){
+  const old=await auto(4432),before=old.rateUpdatedAt;const result=await m.refreshMalaysiaFx({trigger:'admin',now:fxNow,fetcher:sourceFetcher(options).fetcher});assert.ok(['unavailable','incomplete','stale','anomaly'].includes(result.reason));const after=await m.malaysiaConfig();assert.equal(after.rateIdr,4432);assert.equal(after.rateUpdatedAt,before);assert.equal(after.revision,old.revision);
+  await db.execute('UPDATE settings SET malaysia_config=NULL WHERE id=1');
+ }
+});
+
+test('concurrent and repeated cron invocations claim only one fetch and one daily update',async()=>{
+ await auto();let entered,release;const started=new Promise(r=>{entered=r}),gate=new Promise(r=>{release=r});const {fetcher,calls}=sourceFetcher({beforeRead:async()=>{entered();await gate}});const first=m.refreshMalaysiaFx({now:fxNow,fetcher});await started;
+ const duplicate=await m.refreshMalaysiaFx({now:fxNow,fetcher});assert.equal(duplicate.reason,'already-checked');release();assert.equal((await first).reason,'ok');assert.equal(calls.length,2);
+ assert.equal((await m.refreshMalaysiaFx({now:fxNow+3600000,fetcher})).reason,'already-checked');assert.equal(calls.length,2);
+});
+
+test('an owner switching to manual mode during an automatic fetch wins without being overwritten',async()=>{
+ await auto();let entered,release;const started=new Promise(r=>{entered=r}),gate=new Promise(r=>{release=r});const {fetcher}=sourceFetcher({beforeRead:async()=>{entered();await gate}});const pending=m.refreshMalaysiaFx({now:fxNow,fetcher});await started;const lease=await m.malaysiaConfig();await m.saveMalaysiaConfig({enabled:true,feeMyrSen:1800,rateIdr:4700,revision:lease.revision,autoRate:false});release();assert.equal((await pending).reason,'conflict');const after=await m.malaysiaConfig();assert.equal(after.autoRate,false);assert.equal(after.rateIdr,4700);
+});
+
+test('unchanged verified FX keeps existing unexpired quotes usable and refreshes only source metadata',async()=>{
+ await auto(4432);const q=await m.malaysiaQuote(address,1000),before=await m.malaysiaConfig();const result=await m.refreshMalaysiaFx({now:fxNow,fetcher:sourceFetcher().fetcher});assert.equal(result.reason,'ok');assert.equal(result.updated,false);const after=await m.malaysiaConfig();assert.equal(after.revision,before.revision);assert.equal(after.fx.source,'bca_tt_sell');assert.equal((await m.loadQuote(q.id,address.postcode)).amount,79776);
+});
+
+test('manual settings and disabled Malaysia do not trigger FX network requests, and fresh attempts are throttled',async()=>{
+ await enable();const {fetcher,calls}=sourceFetcher();assert.equal((await m.refreshMalaysiaFx({now:fxNow,fetcher})).reason,'disabled');await auto();await m.refreshMalaysiaFx({trigger:'admin',now:fxNow,fetcher});assert.equal((await m.refreshMalaysiaFx({trigger:'admin',now:fxNow+60000,fetcher})).reason,'already-checked');assert.equal(calls.length,2);
+ const c=await m.malaysiaConfig();await m.saveMalaysiaConfig({enabled:false,feeMyrSen:1800,rateIdr:c.rateIdr,autoRate:true,revision:c.revision});assert.equal((await m.refreshMalaysiaFx({now:fxNow+86400000,fetcher})).reason,'disabled');assert.equal(calls.length,2);
+});
+
+test('cron requires the existing secret and a production target; valid requests remain bounded and do not create orders',async(t)=>{
+ t.mock.timers.enable({apis:['Date'],now:fxNow});
+ const previous=globalThis.fetch;const cronRequest=token=>new Request('https://elite.test/api/cron/malaysia-rate',{headers:token?{authorization:'Bearer '+token}:{}});try{
+  delete process.env.CRON_SECRET;assert.equal((await m.fxCron(cronRequest('anything'))).status,401);process.env.CRON_SECRET='SIMULATED_FX_CRON_ONLY';assert.equal((await m.fxCron(cronRequest('wrong'))).status,401);
+  process.env.VERCEL_ENV='preview';assert.equal((await (await m.fxCron(cronRequest(process.env.CRON_SECRET))).json()).reason,'disabled');
+  await auto(4432);process.env.VERCEL_ENV='production';const {fetcher,calls}=sourceFetcher();globalThis.fetch=fetcher;const response=await m.fxCron(cronRequest(process.env.CRON_SECRET));assert.equal(response.status,200);assert.equal((await response.json()).reason,'ok');assert.equal(calls.length,2);assert.equal(await count('orders'),0);assert.equal((await m.fxCron(cronRequest(process.env.CRON_SECRET))).status,200);assert.equal(calls.length,2);
+ }finally{globalThis.fetch=previous;delete process.env.VERCEL_ENV;delete process.env.CRON_SECRET}
+});
+
+test('automatic settings reject forged metadata and cannot silently replace the current fallback with a client-entered rate',async()=>{
+ await auto(4432);const c=await m.malaysiaConfig();await assert.rejects(m.saveMalaysiaConfig({enabled:true,feeMyrSen:1800,rateIdr:1,revision:c.revision,fx:{status:'ok'}}),e=>e.status===400);const saved=await m.saveMalaysiaConfig({enabled:true,feeMyrSen:1800,rateIdr:1,revision:c.revision,autoRate:true});assert.equal(saved.rateIdr,4432);assert.equal(saved.rateUpdatedAt,c.rateUpdatedAt);await assert.rejects(m.saveMalaysiaConfig({enabled:true,feeMyrSen:1800,rateIdr:1,revision:saved.revision}),e=>e.status===409);
+});
+
+
+test('an earlier manual refresh does not suppress the scheduled daily refresh, while duplicate scheduled runs remain deduplicated',async()=>{
+ await auto(4432);const {fetcher,calls}=sourceFetcher();assert.equal((await m.refreshMalaysiaFx({trigger:'admin',now:fxNow,fetcher})).reason,'ok');assert.equal((await m.refreshMalaysiaFx({trigger:'cron',now:fxNow+3600000,fetcher})).reason,'ok');assert.equal(calls.length,4);assert.equal((await m.refreshMalaysiaFx({trigger:'cron',now:fxNow+7200000,fetcher})).reason,'already-checked');assert.equal(calls.length,4);
 });

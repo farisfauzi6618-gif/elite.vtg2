@@ -1,9 +1,10 @@
+import type {MalaysiaFxState} from './malaysia-fx-types';
 export type ShippingCountry='ID'|'MY';
 export type MalaysiaAddress={line1:string;line2:string;city:string;state:string;postcode:string;country:'MY'};
-export type MalaysiaConfig={enabled:boolean;feeMyrSen:number;rateIdr:number|null;rateUpdatedAt:number|null;revision:number};
+export type MalaysiaConfig={enabled:boolean;feeMyrSen:number;rateIdr:number|null;rateUpdatedAt:number|null;revision:number;autoRate?:boolean;fx?:MalaysiaFxState};
 export type MalaysiaSnapshot={feeMyrSen:number;rateIdr:number;rateUpdatedAt:number;revision:number;address:MalaysiaAddress};
 export const MALAYSIA_STATES=['Johor','Kedah','Kelantan','Malacca','Negeri Sembilan','Pahang','Penang','Perak','Perlis','Sabah','Sarawak','Selangor','Terengganu','Kuala Lumpur','Labuan','Putrajaya'] as const;
-export const defaultMalaysiaConfig:MalaysiaConfig={enabled:false,feeMyrSen:1800,rateIdr:null,rateUpdatedAt:null,revision:0};
+export const defaultMalaysiaConfig:MalaysiaConfig={enabled:false,feeMyrSen:1800,rateIdr:null,rateUpdatedAt:null,revision:0,autoRate:false};
 export const MALAYSIA_MAX_ITEMS=3;
 export const MALAYSIA_MAX_GRAMS=1000;
 export const MALAYSIA_PARCEL_NOTICE='Pengiriman Malaysia maksimal 3 barang per pesanan, hingga 1 kg.';
