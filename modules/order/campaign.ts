@@ -4,6 +4,9 @@ import type {CampaignConfig,CampaignSnapshot,ShippingBenefit} from './campaign-t
 import type {ShippingQuote} from './shipping-types';
 export type {CampaignConfig,PublicCampaign,CampaignSnapshot} from './campaign-types';
 // Historical identity only; new campaign rules always come from configuration.
+export function campaignPublicationStatus(status:'Draft'|'Scheduled'|'Active',startsAt:number,now=Date.now()):'Draft'|'Scheduled'|'Active'{
+ return status==='Draft'?'Draft':startsAt>now?'Scheduled':'Active';
+}
 export const CAMPAIGN_ID='elite-1212-2026';
 export const CAMPAIGN_LABEL='ELITE 12.12 Discount';
 export const CAMPAIGN_START=Date.parse('2026-12-12T00:00:00+07:00');

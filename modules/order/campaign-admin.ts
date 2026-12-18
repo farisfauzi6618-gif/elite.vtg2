@@ -1,7 +1,7 @@
 import type {Transaction} from '@libsql/client';
 import {db,AppError} from './order-server';
 import {campaignConfig,campaignFromRow,campaignBudgetRemaining,campaignBudgetUsed} from './campaign-server';
-import {campaignStatus,campaignDiscount,CAMPAIGN_ID} from './campaign';
+import {campaignStatus,campaignPublicationStatus,campaignDiscount,CAMPAIGN_ID} from './campaign';
 import type {CampaignConfig,CampaignBannerConfig} from './campaign-types';
 type Row=Record<string,unknown>;
 const q=async(tx:Pick<Transaction,'execute'>,sql:string,args:(string|number|null)[]=[]) => (await tx.execute({sql,args})).rows as unknown as Row[];
@@ -17,7 +17,8 @@ function validate(v:Record<string,unknown>){
  const minimum=number(v.minimumPurchase??0,'Minimum belanja')!,budget=number(v.budget,'Budget',100000000000,true);if(budget===0)throw new AppError(400,'Budget harus positif atau dikosongkan.');
  const start=number(v.startsAt??0,'Waktu mulai',8640000000000000)!,end=number(v.endsAt??1,'Waktu akhir',8640000000000000)!;
  if(end<=start||end-start>366*86400000)throw new AppError(400,'Periode maksimal 366 hari dan akhir harus setelah mulai.');
- if(v.status!=='Draft'&&(start===0||end<=Date.now()||v.status==='Scheduled'&&start<=Date.now()||v.status==='Active'&&start>Date.now()))throw new AppError(400,'Periksa jadwal WIB. Campaign berakhir harus diduplikasi atau diberi periode baru yang valid.');
+ const status=campaignPublicationStatus(v.status as 'Draft'|'Scheduled'|'Active',start);
+ if(status!=='Draft'&&(start===0||end<=Date.now()))throw new AppError(400,'Campaign belum dapat dipublikasikan. Isi waktu mulai dan akhir dalam WIB; waktu akhir harus masih berlaku.');
  if(v.eligibility!=='all'&&v.eligibility!=='selected')throw new AppError(400,'Pilihan produk tidak valid.');
  const excluded=ids(v.excluded??[]),included=ids(v.included??[]);if(v.type==='product'&&v.eligibility==='selected'&&!included.length)throw new AppError(400,'Pilih sedikitnya satu produk.');
  const services=Array.isArray(v.services)?[...new Set(v.services)]:[];if(services.length>30||services.some(x=>typeof x!=='string'||!/^(jnt|jne):[A-Z0-9][A-Z0-9 _&+./()-]{0,39}$/.test(x)))throw new AppError(400,'Layanan pengiriman tidak valid.');
@@ -28,7 +29,7 @@ function validate(v:Record<string,unknown>){
  if(!!banner.ctaLabel!==!!banner.ctaHref)throw new AppError(400,'Isi label dan tujuan CTA bersamaan.');
  const asset=v.bannerAssetId==null?null:text(v.bannerAssetId,'Gambar banner',100);
  if(v.bannerType==='image'&&!asset)throw new AppError(400,'Unggah gambar banner terlebih dahulu.');
- return {name,description,type:v.type as 'product'|'shipping',status:String(v.status),discountType:v.discountType as 'percentage'|'fixed',discountValue:value,maximumDiscount:cap,minimumPurchase:minimum,budget,startsAt:start,endsAt:end,eligibility:String(v.eligibility),services:v.type==='shipping'?services as string[]:[],excluded:v.type==='product'?excluded:[],included:v.type==='product'&&v.eligibility==='selected'?included:[],oncePerCustomer:v.oncePerCustomer!==false,bannerType:String(v.bannerType),banner,bannerAssetId:asset};
+ return {name,description,type:v.type as 'product'|'shipping',status,discountType:v.discountType as 'percentage'|'fixed',discountValue:value,maximumDiscount:cap,minimumPurchase:minimum,budget,startsAt:start,endsAt:end,eligibility:String(v.eligibility),services:v.type==='shipping'?services as string[]:[],excluded:v.type==='product'?excluded:[],included:v.type==='product'&&v.eligibility==='selected'?included:[],oncePerCustomer:v.oncePerCustomer!==false,bannerType:String(v.bannerType),banner,bannerAssetId:asset};
 }
 async function atomic<T>(fn:(tx:Transaction)=>Promise<T>){const tx=await db().client.transaction('write');try{const r=await fn(tx);await tx.commit();return r;}catch(e){await tx.rollback();if(e instanceof Error&&/campaign_schedule_overlap/.test(e.message))throw new AppError(409,'Jadwal bentrok dengan campaign lain. Hanya satu campaign boleh aktif.');throw e;}finally{tx.close();}}
 async function audit(tx:Transaction,id:string,action:string,actor:string,summary:unknown){await tx.execute({sql:'INSERT INTO website_campaign_audit VALUES(?,?,?,?,?,?)',args:[crypto.randomUUID(),id,action,actor,JSON.stringify(summary),Date.now()]});}

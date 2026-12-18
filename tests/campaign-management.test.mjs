@@ -60,7 +60,23 @@ test('concurrent create and stale admin edits are serialized',async()=>{
 });
 test('backend validates dates, discount, minimum, budget, eligibility and unsafe CTA',async()=>{
  for(const extra of [{discountValue:101},{discountValue:-1},{maximumDiscount:0},{minimumPurchase:-1},{budget:-5},{eligibility:'selected'},{endsAt:now-100},{banner:{headline:'Bad',ctaLabel:'Go',ctaHref:'javascript:alert(1)'}},{banner:{headline:'Bad',ctaLabel:'Go',ctaHref:'//evil.test'}},{bannerType:'image',bannerAssetId:null},{services:['unsupported:FAKE']}])await assert.rejects(campaign(extra));
- assert.equal(m.campaignHref('https://example.test/shop'),'https://example.test/shop');await assert.rejects(campaign({startsAt:now+100000,status:'Active'}),/jadwal/);
+ assert.equal(m.campaignHref('https://example.test/shop'),'https://example.test/shop');
+});
+test('published status follows start time while Draft stays unpublished and invalid ends never save',async()=>{
+ const tomorrow=now+86400000;
+ const scheduled=await campaign({type:'shipping',startsAt:tomorrow,endsAt:tomorrow+86400000,status:'Active'});
+ assert.equal(m.campaignStatus(scheduled),'Scheduled');assert.equal(m.campaignActive(scheduled),false);
+ assert.equal((await m.campaignList()).campaigns.find(c=>c.id===scheduled.id).status,'Scheduled');
+ assert.equal((await m.campaignAdmin('',scheduled.id)).status,'Scheduled');
+ const draftSaved=await m.saveCampaign(draft({startsAt:tomorrow,endsAt:tomorrow+86400000,status:'Draft'}),'owner');
+ const savedDraft=await m.campaignConfig(client,draftSaved.id);assert.equal(savedDraft.enabled,false);assert.equal(m.campaignStatus(savedDraft),'Draft');
+ now=tomorrow;assert.equal(m.campaignStatus(scheduled),'Active');assert.equal(m.campaignActive(scheduled),true);
+ const refreshed=await m.saveCampaign({...draft(),id:scheduled.id,revision:scheduled.revision,status:'Scheduled',startsAt:tomorrow,endsAt:tomorrow+86400000},'owner');
+ assert.equal(m.campaignStatus(await m.campaignConfig(client,refreshed.id)),'Active');
+ const before=(await m.campaignList()).campaigns.length;
+ await assert.rejects(campaign({startsAt:now+1000,endsAt:now+500,status:'Active'}),/akhir/);
+ await assert.rejects(campaign({startsAt:now-2000,endsAt:now-1000,status:'Active'}),/waktu akhir/);
+ assert.equal((await m.campaignList()).campaigns.length,before);
 });
 test('product fixed discount, cap and minimum, selected/excluded basket are server priced',async()=>{
  const a=await seed(400000),b=await seed(300000),c=await campaign({discountType:'fixed',discountValue:90000,maximumDiscount:50000,eligibility:'selected',included:[a.productId],minimumPurchase:600000});assert.equal((await preview(await selection([a]))).discount,0);const order=await create(await selection([a,b]));assert.equal(order.response.status,201,JSON.stringify(order.order));assert.equal(order.order.discount_amount,50000);assert.equal(order.order.item_amount,650000);assert.deepEqual(order.order.campaign.eligible_products,[a.productId]);assert.equal((await row(order.order.id)).campaign_snapshot,JSON.stringify(order.order.campaign));await change(c,{eligibility:'selected',included:[a.productId],excluded:[a.productId]});assert.equal((await preview(await selection([a,b]),'','081234567891')).discount,0);
