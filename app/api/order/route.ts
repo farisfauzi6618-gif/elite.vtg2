@@ -1,3 +1,4 @@
+import {bindMalaysiaAddress} from '@/modules/order/malaysia-server';
 import {MALAYSIA_MAX_ITEMS,MALAYSIA_PARCEL_NOTICE,shippingCountry,malaysiaAddress,malaysiaStreet} from '@/modules/order/malaysia-types';
 import {checkoutOrderSubmitted} from '@/modules/analytics/checkout-flow';
 import {submitOrderOnce} from '@/modules/order/order-submission';
@@ -19,7 +20,8 @@ export const POST=(r:Request)=>watch(r,'checkout_error',()=>api(async()=>{
  let country:'ID'|'MY',myAddress;try{country=shippingCountry(raw.country);myAddress=country==='MY'?malaysiaAddress(raw.malaysiaAddress):null}catch(e){throw new AppError(400,(e as Error).message)}
  if(country==='MY'&&linked?.orderType==='reserve')throw new AppError(409,'Reserve/DP belum tersedia untuk Malaysia.');
  const input=myAddress?{...raw,address:malaysiaStreet(myAddress),postcode:myAddress.postcode}:raw;
- const v=validateOrder(linked?{...input,...catalogItems(linked)}:input,linked?1:1000,country),quote=await loadQuote(raw.quoteId,v.postcode,raw.shippingPayment),shippingAmount=shippingPayable(quote);
+ const v=validateOrder(linked?{...input,...catalogItems(linked)}:input,linked?1:1000,country),savedQuote=await loadQuote(raw.quoteId,v.postcode,raw.shippingPayment);
+ const quote=country==='MY'&&myAddress&&savedQuote.country==='MY'&&savedQuote.malaysia?.addressMode==='manual'?bindMalaysiaAddress(savedQuote,myAddress):savedQuote,shippingAmount=shippingPayable(quote);
  if(country==='MY'&&v.quantity>MALAYSIA_MAX_ITEMS)throw new AppError(400,MALAYSIA_PARCEL_NOTICE);
  if((quote.country??'ID')!==country||country==='MY'&&JSON.stringify(quote.malaysia?.address)!==JSON.stringify(myAddress))throw new AppError(409,'Negara atau alamat berubah. Cek ulang ongkir sebelum melanjutkan.');
  if(quote.grams!==orderShippingGrams(v.quantity))throw new AppError(409,"Jumlah barang berubah. Perbarui ongkir sesuai berat paket sebelum melanjutkan.");

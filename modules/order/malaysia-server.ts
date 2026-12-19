@@ -20,15 +20,21 @@ export async function saveMalaysiaConfig(v:Record<string,unknown>){
  const result=await db().prepare('UPDATE settings SET malaysia_config=? WHERE id=1 AND malaysia_config IS ?').bind(JSON.stringify(next),current?.malaysia_config??null).run();
  if(!result.meta.changes)throw new AppError(409,'Pengaturan berubah. Muat ulang sebelum menyimpan.');return {...next,rateOutdated:!!next.rateUpdatedAt&&Date.now()-next.rateUpdatedAt>MALAYSIA_RATE_MAX_AGE};
 }
-export async function malaysiaQuote(value:unknown,grams:number):Promise<ShippingQuote>{
+export async function malaysiaQuote(value:unknown,grams:number,manual=false):Promise<ShippingQuote>{
  if(!Number.isSafeInteger(grams)||grams<1||grams>MALAYSIA_MAX_GRAMS)throw new AppError(400,MALAYSIA_PARCEL_NOTICE);
  const c=await malaysiaConfig();if(!malaysiaReady(c))throw new AppError(409,c.enabled?'Kurs Malaysia belum dikonfigurasi. Hubungi ELITE.VTG.':'Pengiriman Malaysia belum tersedia.');
- let address:MalaysiaAddress;try{address=malaysiaAddress(value)}catch(e){throw new AppError(400,(e as Error).message)}
- const now=Date.now(),q:ShippingQuote={id:random(),country:'MY',malaysia:{feeMyrSen:c.feeMyrSen,rateIdr:c.rateIdr!,rateUpdatedAt:c.rateUpdatedAt!,revision:c.revision,address},destination:{id:0,label:[address.city,address.state,address.postcode,'Malaysia'].join(', '),province:address.state,city:address.city,district:'',village:'',postalCode:address.postcode},amount:myrShippingIdr(c.feeMyrSen,c.rateIdr!),grams,service:'MY_FLAT',serviceName:'Malaysia International Shipping',paymentMode:'prepaid',etd:'',source:'ELITE Malaysia Flat Shipping',checkedAt:now,expiresAt:now+45*60000};
+ let address:MalaysiaAddress;try{address=manual?{line1:'',line2:'',city:'',state:'',postcode:'',country:'MY'}:malaysiaAddress(value)}catch(e){throw new AppError(400,(e as Error).message)}
+ const now=Date.now(),q:ShippingQuote={id:random(),country:'MY',malaysia:{...(manual?{addressMode:'manual' as const}:{}),feeMyrSen:c.feeMyrSen,rateIdr:c.rateIdr!,rateUpdatedAt:c.rateUpdatedAt!,revision:c.revision,address},destination:{id:0,label:[address.city,address.state,address.postcode,'Malaysia'].filter(Boolean).join(', '),province:address.state,city:address.city,district:'',village:'',postalCode:address.postcode},amount:myrShippingIdr(c.feeMyrSen,c.rateIdr!),grams,service:'MY_FLAT',serviceName:'Malaysia International Shipping',paymentMode:'prepaid',etd:'',source:'ELITE Malaysia Flat Shipping',checkedAt:now,expiresAt:now+45*60000};
  await db().prepare('INSERT INTO shipping_quotes(id,payload,expires_at) VALUES(?,?,?)').bind(q.id,JSON.stringify(q),q.expiresAt).run();return q;
 }
 export async function assertMalaysiaQuote(q:ShippingQuote){
  if(q.country!=='MY')return;
  if(!Number.isSafeInteger(q.grams)||q.grams<1||q.grams>MALAYSIA_MAX_GRAMS)throw new AppError(400,MALAYSIA_PARCEL_NOTICE);
  const c=await malaysiaConfig(),m=q.malaysia;if(!malaysiaReady(c)||!m||m.revision!==c.revision||m.rateIdr!==c.rateIdr||m.feeMyrSen!==c.feeMyrSen||q.amount!==myrShippingIdr(m.feeMyrSen,m.rateIdr)||q.paymentMode!=='prepaid')throw new AppError(409,'Tarif atau kurs Malaysia berubah. Cek ulang ongkir sebelum melanjutkan.');
+}
+
+export const malaysiaFlatQuote=(grams:number)=>malaysiaQuote(undefined,grams,true);
+export function bindMalaysiaAddress(quote:ShippingQuote,address:MalaysiaAddress):ShippingQuote{
+ if(quote.country!=='MY'||!quote.malaysia)throw new AppError(409,'Pilih kembali pengiriman Malaysia.');
+ return {...quote,malaysia:{...quote.malaysia,address},destination:{...quote.destination,label:[address.city,address.state,address.postcode,'Malaysia'].filter(Boolean).join(', '),province:address.state,city:address.city,postalCode:address.postcode}};
 }

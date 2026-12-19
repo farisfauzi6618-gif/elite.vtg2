@@ -75,7 +75,8 @@ export function storedCampaignQuote(order:Order,loggedIn:boolean,shipping?:Shipp
 export async function assertShippingQuoteCurrent(tx:Reader,quote:ShippingQuote){
  const [row]=await query(tx,'SELECT payload FROM shipping_quotes WHERE id=? AND expires_at>?',[quote.id,Date.now()]);if(!row)throw new AppError(409,'Tarif telah kedaluwarsa. Perbarui ongkir.');
  const saved=JSON.parse(String(row.payload)) as ShippingQuote;
- if(saved.amount!==quote.amount||saved.grams!==quote.grams||saved.destination.id!==quote.destination.id||saved.destination.postalCode!==quote.destination.postalCode||saved.service!==quote.service||saved.courier!==quote.courier||!Number.isSafeInteger(saved.amount)||saved.amount<=0)throw new AppError(409,'Tarif atau tujuan berubah. Periksa ulang ongkir.');
+ const manualMalaysia=saved.country==='MY'&&quote.country==='MY'&&saved.malaysia?.addressMode==='manual'&&quote.malaysia?.addressMode==='manual';
+ if((saved.country??'ID')!==(quote.country??'ID')||saved.amount!==quote.amount||saved.grams!==quote.grams||saved.destination.id!==quote.destination.id||!manualMalaysia&&saved.destination.postalCode!==quote.destination.postalCode||saved.service!==quote.service||saved.courier!==quote.courier||!Number.isSafeInteger(saved.amount)||saved.amount<=0)throw new AppError(409,'Tarif atau tujuan berubah. Periksa ulang ongkir.');
 }
 export function assertExpectedCampaign(quote:RewardQuote,value:unknown){
  if(value===undefined){if(quote.campaignSelection?.type==='shipping')throw new AppError(409,'Periksa ringkasan promo ongkir sebelum melanjutkan.');return;}

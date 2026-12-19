@@ -2,7 +2,7 @@ import type {MalaysiaFxState} from './malaysia-fx-types';
 export type ShippingCountry='ID'|'MY';
 export type MalaysiaAddress={line1:string;line2:string;city:string;state:string;postcode:string;country:'MY'};
 export type MalaysiaConfig={enabled:boolean;feeMyrSen:number;rateIdr:number|null;rateUpdatedAt:number|null;revision:number;autoRate?:boolean;fx?:MalaysiaFxState};
-export type MalaysiaSnapshot={feeMyrSen:number;rateIdr:number;rateUpdatedAt:number;revision:number;address:MalaysiaAddress};
+export type MalaysiaSnapshot={addressMode?:'manual';feeMyrSen:number;rateIdr:number;rateUpdatedAt:number;revision:number;address:MalaysiaAddress};
 export const MALAYSIA_STATES=['Johor','Kedah','Kelantan','Malacca','Negeri Sembilan','Pahang','Penang','Perak','Perlis','Sabah','Sarawak','Selangor','Terengganu','Kuala Lumpur','Labuan','Putrajaya'] as const;
 export const defaultMalaysiaConfig:MalaysiaConfig={enabled:false,feeMyrSen:1800,rateIdr:null,rateUpdatedAt:null,revision:0,autoRate:false};
 export const MALAYSIA_MAX_ITEMS=3;
@@ -16,9 +16,9 @@ export function malaysiaPhone(value:string){let n=value.trim().replace(/[\s().-]
 export function malaysiaAddress(value:unknown):MalaysiaAddress {
  if(!value||typeof value!=='object'||Array.isArray(value))throw Error('Lengkapi alamat pengiriman Malaysia.');
  const v=value as Record<string,unknown>;
- const text=(key:string,min:number,max:number)=>{const s=typeof v[key]==='string'?(v[key] as string).trim():'';if(s.length<min||s.length>max||/[\x00-\x1f\x7f]/.test(s))throw Error('Lengkapi alamat pengiriman Malaysia.');return s};
- const line1=text('line1',5,230),line2=text('line2',0,230),city=text('city',2,100),state=text('state',2,40),postcode=text('postcode',5,5);
- if(!MALAYSIA_STATES.includes(state as typeof MALAYSIA_STATES[number])||!/^\d{5}$/.test(postcode)||v.country!==undefined&&v.country!=='MY')throw Error('Negeri atau kode pos Malaysia belum valid.');
+ const text=(key:'line1'|'line2'|'city'|'state'|'postcode',min:number,max:number)=>{const s=typeof v[key]==='string'?(v[key] as string).trim():'';if(s.length<min||s.length>max||/[\x00-\x1f\x7f]/.test(s))throw Error('Lengkapi isian '+({line1:'alamat baris 1',line2:'alamat baris 2',city:'kota',state:'negeri / wilayah',postcode:'kode pos'}[key]??key)+' Malaysia.');return s};
+ const line1=text('line1',1,230),line2=text('line2',0,230),city=text('city',1,100),state=text('state',1,100),postcode=text('postcode',1,20);
+ if(v.country!==undefined&&v.country!=='MY')throw Error('Negeri atau kode pos Malaysia belum valid.');
  return {line1,line2,city,state,postcode,country:'MY'};
 }
 export function myrShippingIdr(sen:number,rate:number){if(!Number.isSafeInteger(sen)||sen<1||sen>100000||!Number.isSafeInteger(rate)||rate<1||rate>100000||!Number.isSafeInteger(sen*rate+50))throw Error('Tarif atau kurs Malaysia belum valid.');return Math.floor((sen*rate+50)/100);}

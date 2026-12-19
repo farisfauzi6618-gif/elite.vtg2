@@ -54,7 +54,7 @@ export async function loadQuote(id:unknown,postcode:string,paymentMode:unknown=u
  if(!row)throw new AppError(409,"Tarif telah kedaluwarsa. Tekan Cek ulang ongkir sebelum melanjutkan.");
  const quote=JSON.parse(row.payload) as ShippingQuote;
  if(quote.country==='MY'){if(paymentMode==='collect')throw new AppError(400,'Ongkir Malaysia harus dibayar melalui website.');await assertMalaysiaQuote(quote);}
- if(quote.destination.postalCode!==postcode)throw new AppError(409,"Kode pos berubah. Pilih ulang tujuan untuk menghitung ongkir.");
+ if(!(quote.country==='MY'&&quote.malaysia?.addressMode==='manual')&&quote.destination.postalCode!==postcode)throw new AppError(409,"Kode pos berubah. Pilih ulang tujuan untuk menghitung ongkir.");
  if(paymentMode==='collect'&&quote.courier==='jne')throw new AppError(409,'Bayar ongkir di tempat hanya tersedia untuk pengiriman J&T. Cek ulang ongkir.');
  return paymentMode===undefined?quote:{...quote,paymentMode};
 }
