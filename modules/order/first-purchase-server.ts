@@ -1,3 +1,4 @@
+import {REUSED_CHECKOUT_MESSAGE} from './checkout-reuse';
 import {CAMPAIGN_ID,campaignOffers,storedCampaignSnapshot} from './campaign';
 import {campaignContext,saveCampaignClaim,storedCampaignQuote,assertExpectedCampaign,persistCampaignSnapshot} from './campaign-server';
 import {protectionFields} from './shipping-protection';
@@ -68,12 +69,18 @@ export async function savePurchaseRewardClaim(tx:Transaction,orderId:string,cust
  }
 }
 export type DiscountPricing={customerId:string|null;subtotal:number;discount:number;net:number;voucherId:string|null;voucherLabel:string|null} & ProtectionFields & {shippingFinal:number;shippingOriginal:number;shippingDiscount:number;campaignSnapshot:string|null};
-export async function persistPurchase(request:Request,existing:Order|null,orderId:string,subtotal:number,lines:CheckoutLine[]|undefined,statement:(pricing:DiscountPricing)=>{sql:string;args:InValue[]},selectedReward?:unknown,protection?:{quote:ShippingQuote;policy:ProtectionConfig},expectedReward?:{discount:number;voucherId:string},phone?:string,expectedCampaign?:unknown) {
+export async function persistPurchase(request:Request,existing:Order|null,orderId:string,subtotal:number,lines:CheckoutLine[]|undefined,statement:(pricing:DiscountPricing)=>{sql:string;args:InValue[]},selectedReward?:unknown,protection?:{quote:ShippingQuote;policy:ProtectionConfig;checkoutId?:string},expectedReward?:{discount:number;voucherId:string},phone?:string,expectedCampaign?:unknown) {
  const customer=await currentCustomer(request.headers.get('cookie'));
  let choice:string;try{choice=rewardChoice(selectedReward)}catch{throw new AppError(400,'Pilihan reward tidak valid.')}
  if(existing?.discount_amount&&existing.customer_id!== (customer?.id??null))throw new AppError(409,'Masuk kembali ke akun yang digunakan untuk invoice diskon ini sebelum mengubahnya.');
  const tx=await db().client.transaction('write');
  try{
+  // A selection remains attached to its original invoice, including after cancellation.
+  // Recheck under the write lock before pricing or reward claims can change any rows.
+  if(protection?.checkoutId){
+   const used=(await tx.execute({sql:'SELECT id FROM orders WHERE catalog_checkout_id=? AND id!=? LIMIT 1',args:[protection.checkoutId,orderId]})).rows[0];
+   if(used)throw new AppError(409,REUSED_CHECKOUT_MESSAGE);
+  }
   // Recheck stock, price and release time under the same lock as invoice creation.
   for(const line of lines??[]){
    const row=(await tx.execute({sql:`SELECT p.status,p.orderable_at,p.price,${colorPriceSql('g','p')} AS group_price,g.qty-${reservedQuantitySql('g')} AS qty FROM products p JOIN size_groups g ON g.product_id=p.id WHERE p.id=? AND g.id=? AND ${activeColorSql('g','p')}`,args:[line.productId,line.groupId]})).rows[0];

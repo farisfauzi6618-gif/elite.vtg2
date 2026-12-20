@@ -2,7 +2,7 @@ import test,{beforeEach,after} from 'node:test';import assert from 'node:assert/
 import {mkdtemp,mkdir,writeFile,rm,readdir,copyFile} from 'node:fs/promises';import os from 'node:os';import path from 'node:path';import {pathToFileURL} from 'node:url';import {createHash} from 'node:crypto';import {createClient} from '@libsql/client';import {build} from 'esbuild';import {migrate} from '../scripts/migration-core.mjs';
 const dir=await mkdtemp(path.join(os.tmpdir(),'elite-checkout-ux-')),png=new Uint8Array(80);png.set([137,80,78,71,13,10,26,10]);
 Object.assign(process.env,{TURSO_DATABASE_URL:'file:'+path.join(dir,'qa.db'),TURSO_AUTH_TOKEN:'',SITE_ORIGIN:'https://elite.test',CONFIG_SECRET:'a'.repeat(64),AUTH_SECRET:'b'.repeat(64),STORAGE_DRIVER:'local',LOCAL_STORAGE_PATH:path.join(dir,'files'),PAYMENT_BCA_ACCOUNT_NUMBER:'0000000000',PAYMENT_BCA_ACCOUNT_HOLDER:'SIMULATION ONLY',PAYMENT_QRIS_KEY:'qris/simulation',PAYMENT_QRIS_MIME:'image/png',PAYMENT_QRIS_MERCHANT:'SIMULATION ONLY',PAYMENT_QRIS_SHA256:createHash('sha256').update(png).digest('hex')});delete process.env.VERCEL;delete process.env.BLOB_READ_WRITE_TOKEN;
-const bundle=await build({stdin:{contents:`export {getSqlClient} from './lib/database';export {previewRewards} from './modules/order/rewards-server';export {hash,encrypt,bucket} from './modules/order/order-server';export * from './modules/order/checkout-ux';export * from './modules/analytics/checkout-flow';export {checkoutObserved,proofObserved} from './modules/analytics/server';export {createCheckout,quoteCheckout} from './modules/catalog/checkout';export {configuredJntProtection,protectionConfig} from './modules/order/shipping-protection';export {POST as orderPost,PATCH as orderPatch} from './app/api/order/route';export {GET as trackingGet} from './app/api/order/tracking/route';export {GET as defaultsGet} from './app/api/customer/checkout/route';export {POST as analyticsPost} from './app/api/analytics/events/route';`,resolveDir:process.cwd(),loader:'ts'},bundle:true,format:'esm',platform:'node',packages:'external',write:false,banner:{js:"import {createRequire} from 'node:module';const require=createRequire(import.meta.url);"},plugins:[{name:'next',setup(b){b.onResolve({filter:/^next\/(headers|navigation)$/},a=>({path:a.path+'.js',external:true}))}}]});
+const bundle=await build({stdin:{contents:`export {getSqlClient} from './lib/database';export {previewRewards} from './modules/order/rewards-server';export {hash,encrypt,bucket} from './modules/order/order-server';export * from './modules/order/checkout-ux';export * from './modules/analytics/checkout-flow';export {checkoutObserved,proofObserved} from './modules/analytics/server';export {createCheckout,quoteCheckout} from './modules/catalog/checkout';export {configuredJntProtection,protectionConfig} from './modules/order/shipping-protection';export {persistPurchase} from './modules/order/first-purchase-server';export {REUSED_CHECKOUT_MESSAGE} from './modules/order/checkout-reuse';export {POST as orderPost,PATCH as orderPatch} from './app/api/order/route';export {GET as trackingGet} from './app/api/order/tracking/route';export {GET as defaultsGet} from './app/api/customer/checkout/route';export {POST as analyticsPost} from './app/api/analytics/events/route';`,resolveDir:process.cwd(),loader:'ts'},bundle:true,format:'esm',platform:'node',packages:'external',write:false,banner:{js:"import {createRequire} from 'node:module';const require=createRequire(import.meta.url);"},plugins:[{name:'next',setup(b){b.onResolve({filter:/^next\/(headers|navigation)$/},a=>({path:a.path+'.js',external:true}))}}]});
 await mkdir('.test-runtime/tests',{recursive:true});const file=path.resolve('.test-runtime/tests/checkout-ux.mjs');await writeFile(file,bundle.outputFiles[0].contents);const m=await import(pathToFileURL(file)),db=m.getSqlClient();await migrate(db,new URL('../migrations/',import.meta.url));await m.bucket().put('qris/simulation',png,{httpMetadata:{contentType:'image/png'}});
 const originalFetch=globalThis.fetch;globalThis.fetch=()=>{throw Error('No real network/provider allowed in checkout UX tests')};
 after(async()=>{globalThis.fetch=originalFetch;db.close();global.gc?.();await new Promise(r=>setTimeout(r,100));assert.equal(path.dirname(dir),os.tmpdir());assert.ok(path.basename(dir).startsWith('elite-checkout-ux-'));await rm(dir,{recursive:true,force:true,maxRetries:8,retryDelay:200})});
@@ -82,4 +82,36 @@ test('a regular checkout does not create an invoice after the displayed first-or
  assert.equal((await accepted.json()).discount_amount,8750);
  assert.equal((await post(submitted,nonce,member)).status,200);
  assert.equal(await count('orders'),1);
+});
+
+
+for(const state of ['cancelled','expired','submitted','session-expired'])test('used catalog basket returns recoverable conflict and preserves '+state+' invoice',async()=>{
+ const body=await payload(),first=await post(body),o=await first.json(),cookie=first.headers.get('set-cookie').split(';')[0];assert.equal(first.status,201);
+ if(state==='session-expired')await db.execute({sql:'UPDATE orders SET created_at=? WHERE id=?',args:[Date.now()-8*86400000,o.id]});
+ else if(state==='submitted')await db.execute({sql:"UPDATE orders SET status='submitted',proof_key='SIMULATED_PROOF',payment_state='proof_received' WHERE id=?",args:[o.id]});
+ else await db.execute({sql:'UPDATE orders SET status=?,payment_state=? WHERE id=?',args:[state,state,o.id]});
+ const before=(await db.execute('SELECT * FROM orders ORDER BY id')).rows,stock=(await db.execute('SELECT * FROM size_groups ORDER BY id')).rows;
+ for(const retryCookie of [cookie,'','elite_order='+'f'.repeat(64)]){
+  const response=await post({...body,address:'SHOULD NEVER REPLACE EXISTING ADDRESS'},m.newRequestKey(),retryCookie);
+  assert.equal(response.status,409);assert.equal((await response.json()).error,m.REUSED_CHECKOUT_MESSAGE);
+  assert.deepEqual((await db.execute('SELECT * FROM orders ORDER BY id')).rows,before);
+ }
+ assert.deepEqual((await db.execute('SELECT * FROM size_groups ORDER BY id')).rows,stock);assert.equal(await count('catalog_sales'),0);
+});
+
+test('a fresh selection creates a new invoice after cancellation without rewriting the previous invoice',async()=>{
+ const first=await post(await payload()),o=await first.json(),cookie=first.headers.get('set-cookie').split(';')[0];assert.equal(first.status,201);
+ await db.execute({sql:"UPDATE orders SET status='cancelled',payment_state='cancelled' WHERE id=?",args:[o.id]});
+ const before=(await db.execute({sql:'SELECT * FROM orders WHERE id=?',args:[o.id]})).rows[0];
+ const next=await post(await payload(),m.newRequestKey(),cookie);assert.equal(next.status,201);const newer=await next.json();assert.notEqual(newer.id,o.id);assert.equal(newer.total,o.total);
+ assert.deepEqual((await db.execute({sql:'SELECT * FROM orders WHERE id=?',args:[o.id]})).rows[0],before);assert.equal(await count('orders'),2);
+});
+
+test('the invoice transaction rejects a claimed checkout before pricing or any invoice write',async()=>{
+ const body=await payload(),first=await post(body),o=await first.json();assert.equal(first.status,201);
+ const before=(await db.execute('SELECT * FROM orders')).rows,checkoutId=o.catalog_checkout_id;
+ const q=JSON.parse((await db.execute({sql:'SELECT payload FROM shipping_quotes WHERE id=?',args:[body.quoteId]})).rows[0].payload);
+ let called=false;
+ await assert.rejects(m.persistPurchase(request('/api/order',{}),null,'EV-261220-AAAAAAAA',175000,undefined,()=>{called=true;throw Error('Must never write')},'none',{quote:q,policy:await m.protectionConfig(),checkoutId}),e=>e.status===409&&e.message===m.REUSED_CHECKOUT_MESSAGE);
+ assert.equal(called,false);assert.deepEqual((await db.execute('SELECT * FROM orders')).rows,before);
 });

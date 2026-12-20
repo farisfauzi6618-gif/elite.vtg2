@@ -733,5 +733,6 @@
   "Pengiriman Malaysia maksimal 3 barang per pesanan, hingga 1 kg.": "Malaysia shipping is limited to 3 items per order, up to 1 kg.",
   "Pilih Malaysia saat checkout jika tersedia. Maksimal 3 barang / 1 kg per pesanan. Ongkir tetap per pesanan ditampilkan dalam MYR dan dikonversi ke IDR dengan kurs toko. Pembayaran memakai Touch n go Via QRIS dan tetap diverifikasi ELITE. Nominal MYR di eWallet mengikuti kurs eWallet. Reserve/DP dan promo ongkir domestik tidak berlaku.": "Choose Malaysia at checkout when available. Maximum 3 items / 1 kg per order. A flat fee per order is shown in MYR and converted to IDR using the store rate. Pay with Touch n go Via QRIS; ELITE still verifies receipt. The MYR amount in your eWallet follows its exchange rate. Reserve/DP and domestic shipping offers do not apply.",
   "Ongkir Malaysia flat per pesanan. Alamat diisi manual tanpa pencarian wilayah.": "Malaysia shipping is a flat fee per order. Enter your address manually; no location lookup is needed.",
-  "Isi alamat pengiriman Malaysia.": "Enter your Malaysia shipping address."
+  "Isi alamat pengiriman Malaysia.": "Enter your Malaysia shipping address.",
+  "Keranjang ini sudah dipakai untuk invoice sebelumnya. Kembali ke katalog, lalu mulai checkout baru. Invoice sebelumnya tetap tersimpan.": "This basket is already linked to a previous invoice. Return to the shop and start a new checkout. Your previous invoice is preserved."
 }
