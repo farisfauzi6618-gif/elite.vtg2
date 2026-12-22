@@ -40,14 +40,12 @@ export function prefetchCatalogSelection(token:string,request:CheckoutRequest,si
 }
 
 export async function resumeCatalogSelection(token: string, existing: Order | null, request: CheckoutRequest, preview?:SelectionPreview) {
-  // Validate the new selection before releasing the previous invoice's cookie.
+  // Validate a new selection without cancelling or detaching the saved invoice.
   const result = preview ? await preview : {value:await request<CatalogSelection>('/api/order/catalog?token=' + encodeURIComponent(token))};
   if ('error' in result) throw result.error;
   const selection = result.value;
-  if (existing && (existing.status !== 'awaiting_proof'||existing.order_type==='reserve') && existing.catalog_token !== token) {
-    // This endpoint expires only the browser cookie; the saved invoice remains.
-    await request('/api/order', { method: 'DELETE' });
-  }
+  // Keep the previous session until the new invoice is durably created.
+  // The order API separates a different catalog selection from editing this invoice.
   return selection;
 }
 

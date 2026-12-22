@@ -8,21 +8,21 @@ const require=createRequire(import.meta.url),esbuild=require('esbuild');
 const result=await esbuild.build({stdin:{contents:"export * from './modules/order/checkout-session'; export * from './modules/catalog/cart-return';",resolveDir:process.cwd(),loader:'ts'},bundle:true,platform:'node',format:'esm',write:false});
 mkdirSync('.test-runtime/tests',{recursive:true});const file=path.resolve('.test-runtime/tests/checkout-continuity.mjs');writeFileSync(file,result.outputFiles[0].contents);const m=await import(pathToFileURL(file));
 const old={id:'EV-261009-ABCDEF12',status:'submitted',catalog_token:'old-token'},selection={lines:[{name:'Polo',label:'Fit M',quantity:1}],amount:165000};
-test('a valid new catalog basket releases only the old browser session after the quote succeeds',async()=>{
+test('a valid new catalog basket preserves the old browser session after the quote succeeds',async()=>{
  const calls=[];const actual=await m.resumeCatalogSelection('new-token',old,async(p,i)=>{calls.push({p,method:i?.method||'GET'});return selection});
- assert.equal(actual,selection);assert.deepEqual(calls,[{p:'/api/order/catalog?token=new-token',method:'GET'},{p:'/api/order',method:'DELETE'}]);
+ assert.equal(actual,selection);assert.deepEqual(calls,[{p:'/api/order/catalog?token=new-token',method:'GET'}]);
 });
 test('an expired or unavailable new selection preserves the prior invoice session',async()=>{
  const calls=[];await assert.rejects(()=>m.resumeCatalogSelection('expired',old,async(p,i)=>{calls.push(i?.method||'GET');throw Error('Expired')}));assert.deepEqual(calls,['GET']);
 });
-test('selection preview starts before bootstrap finishes and is reused before cookie release',async()=>{
+test('selection preview starts before bootstrap finishes and is reused without cookie release',async()=>{
  const calls=[];let resolve;const pending=new Promise(r=>{resolve=r});
  const request=async(p,i)=>{calls.push(i?.method||'GET');return i?.method==='DELETE'?{}:pending};
  const preview=m.prefetchCatalogSelection('new-token',request);
  assert.deepEqual(calls,['GET']); // Configuration and invoice may still be in flight.
  const resumed=m.resumeCatalogSelection('new-token',old,request,preview);
  await Promise.resolve();assert.deepEqual(calls,['GET']);resolve(selection);
- assert.equal(await resumed,selection);assert.deepEqual(calls,['GET','DELETE']);
+ assert.equal(await resumed,selection);assert.deepEqual(calls,['GET']);
 });
 test('failed speculative selection is captured, never clears a cookie and can be ignored for an existing invoice',async()=>{
  const failure=Error('Expired'),calls=[];
@@ -39,7 +39,7 @@ test('selection previews are isolated by request and forward cancellation',async
  assert.equal(calls[0][1],controller.signal);assert.equal(calls[1][1],undefined);
 });
 test('a pending order or the same completed selection does not clear its cookie',async()=>{
- for(const existing of [null,{...old,status:'awaiting_proof'}, {...old,catalog_token:'new-token'}]){const calls=[];await m.resumeCatalogSelection('new-token',existing,async(p,i)=>{calls.push(i?.method||'GET');return selection});assert.deepEqual(calls,['GET']);}
+ for(const existing of [null,{...old,status:'awaiting_proof'}, {...old,catalog_token:'new-token'},{...old,order_type:'reserve',status:'awaiting_proof'}]){const calls=[];await m.resumeCatalogSelection('new-token',existing,async(p,i)=>{calls.push(i?.method||'GET');return selection});assert.deepEqual(calls,['GET']);}
 });
 test('the return link identifies only the basket attached to the displayed invoice',()=>{
  const id='a18a7fe1-3a80-4af0-97e2-123456789abc',base='/';

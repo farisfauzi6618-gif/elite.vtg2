@@ -69,7 +69,7 @@ export async function savePurchaseRewardClaim(tx:Transaction,orderId:string,cust
  }
 }
 export type DiscountPricing={customerId:string|null;subtotal:number;discount:number;net:number;voucherId:string|null;voucherLabel:string|null} & ProtectionFields & {shippingFinal:number;shippingOriginal:number;shippingDiscount:number;campaignSnapshot:string|null};
-export async function persistPurchase(request:Request,existing:Order|null,orderId:string,subtotal:number,lines:CheckoutLine[]|undefined,statement:(pricing:DiscountPricing)=>{sql:string;args:InValue[]},selectedReward?:unknown,protection?:{quote:ShippingQuote;policy:ProtectionConfig;checkoutId?:string},expectedReward?:{discount:number;voucherId:string},phone?:string,expectedCampaign?:unknown) {
+export async function persistPurchase(request:Request,existing:Order|null,orderId:string,subtotal:number,lines:CheckoutLine[]|undefined,statement:(pricing:DiscountPricing)=>{sql:string;args:InValue[]},selectedReward?:unknown,protection?:{quote:ShippingQuote;policy:ProtectionConfig;checkoutId?:string},expectedReward?:{discount:number;voucherId:string},phone?:string,expectedCampaign?:unknown,newCatalogInvoice=false) {
  const customer=await currentCustomer(request.headers.get('cookie'));
  let choice:string;try{choice=rewardChoice(selectedReward)}catch{throw new AppError(400,'Pilihan reward tidak valid.')}
  if(existing?.discount_amount&&existing.customer_id!== (customer?.id??null))throw new AppError(409,'Masuk kembali ke akun yang digunakan untuk invoice diskon ini sebelum mengubahnya.');
@@ -89,7 +89,9 @@ export async function persistPurchase(request:Request,existing:Order|null,orderI
   }
   if(existing&&(existing.discount_voucher_id===CAMPAIGN_ID||storedCampaignSnapshot(existing))&&phone!==existing.phone)throw new AppError(409,'Nomor WhatsApp invoice promo sudah tersimpan. Hubungi ELITE jika perlu koreksi.');
   if(existing&&(existing.discount_voucher_id===CAMPAIGN_ID||storedCampaignSnapshot(existing))&&JSON.stringify(lines??[])!==existing.catalog_items_json)throw new AppError(409,'Pilihan invoice promo sudah tersimpan. Batalkan invoice yang belum dibayar untuk mengganti barang.');
-  const quote=existing&&(existing.discount_voucher_id===CAMPAIGN_ID||storedCampaignSnapshot(existing))?storedCampaignQuote(existing,!!customer,protection?.quote):await purchaseRewardInTransaction(tx,customer,orderId,subtotal,lines,choice,true,phone,protection?.quote);
+  // A different basket may use other eligible benefits; the previous invoice keeps its claims.
+  // Explicitly requesting the already-held first reward still fails.
+  const quote=existing&&(existing.discount_voucher_id===CAMPAIGN_ID||storedCampaignSnapshot(existing))?storedCampaignQuote(existing,!!customer,protection?.quote):await purchaseRewardInTransaction(tx,customer,orderId,subtotal,lines,choice,!(newCatalogInvoice&&choice==='auto'),phone,protection?.quote);
   assertExpectedCampaign(quote,expectedCampaign);
   if(expectedReward&&(quote.discount!==expectedReward.discount||quote.selected?.id!==expectedReward.voucherId)){
    throw new AppError(409,'Diskon berubah. Pastikan Anda masuk dengan akun yang sama, lalu periksa ringkasan sebelum melanjutkan.');

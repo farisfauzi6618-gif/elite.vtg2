@@ -18,9 +18,9 @@ export async function saveProtectionConfig(value:Record<string,unknown>,actor:st
  return protectionConfig();
 }
 
-export async function checkoutProtectionConfig(request:Request){
+export async function checkoutProtectionConfig(request:Request,checkoutId?:string){
  const config=await protectionConfig();
- try{const existing=await myOrder(request);if(!existing.proof_key&&(existing.status==='awaiting_proof'||existing.reservation_status==='AWAITING_DEPOSIT'))return {...config,enabled:existing.shipping_protection_fee==null?false:true};}
+ try{const existing=await myOrder(request);if(checkoutId&&existing.catalog_checkout_id!==checkoutId)return config;if(!existing.proof_key&&(existing.status==='awaiting_proof'||existing.reservation_status==='AWAITING_DEPOSIT'))return {...config,enabled:existing.shipping_protection_fee==null?false:true};}
  catch(e){if(!(e instanceof AppError)||e.status!==404)throw e;}
  return config;
 }

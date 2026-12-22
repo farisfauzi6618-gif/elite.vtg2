@@ -19,7 +19,7 @@ export const POST=(r:Request)=>watch(r,'shipping_api_error',()=>api(async()=>{
   const quantity=linked?linked.lines.reduce((sum,line)=>sum+line.quantity,0):v.quantity;
   let grams:number;try{grams=orderShippingGrams(quantity)}catch(e){throw new AppError(400,(e as Error).message)}
   if(country==='MY'){if(linked?.orderType==='reserve')throw new AppError(409,'Reserve/DP belum tersedia untuk Malaysia.');const quote=await malaysiaFlatQuote(grams);return json(v.action==='rates'?{quotes:[quote]}:quote);}
-  const policy=await checkoutProtectionConfig(r);
+  const policy=await checkoutProtectionConfig(r,linked?.id);
   if(options){
    const reward=policy.enabled?await previewRewards(r,linked?{context:'checkout',catalogToken:v.catalogToken,choice:v.rewardChoice}:{context:'manual',itemAmount:v.itemAmount,choice:v.rewardChoice},linked??undefined):null;
    const value=reward?.protectionSubtotal??reward?.subtotal??0;

@@ -98,3 +98,9 @@ test('member Reserve uses automatic first-purchase price while keeping protectio
  assert.equal(o.shipping_protection_fee,800);
  assert.equal(o.total,400800);
 });
+
+
+test('a new catalog basket uses current protection while the legacy invoice keeps its original policy and all fields',async()=>{
+ const line=await seed(),a=await selection([line]),oldQuote=(await quote(a)).value.quotes[0],first=await checkout(a,oldQuote,'',{rewardChoice:'none'}),old=await first.json(),cookie=first.headers.get('set-cookie').split(';')[0];assert.equal(first.status,201);assert.equal(old.shipping_protection_fee,null);const before=await read(old.id);
+ await policy('jnt_counter',true);const same=(await quote(a,cookie,'none')).value.quotes[0];assert.equal(same.protection,undefined);const b=await selection([line]),freshQuote=(await quote(b,cookie,'none')).value.quotes[0];assert.ok(freshQuote.protection.fee>0);const second=await checkout(b,freshQuote,cookie,{rewardChoice:'none'});assert.equal(second.status,201,JSON.stringify(await second.clone().json()));const fresh=await second.json();assert.notEqual(fresh.id,old.id);assert.equal(fresh.shipping_protection_fee,freshQuote.protection.fee);assert.deepEqual(await read(old.id),before);
+});

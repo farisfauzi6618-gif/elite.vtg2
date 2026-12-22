@@ -88,6 +88,8 @@ export async function createReserveOrder(r:Request,v:{name:string;phone:string;a
   throw new AppError(400,'Ringkasan diskon belum valid. Muat ulang checkout.');
  }
  const customer=await currentCustomer(r.headers.get('cookie'));let existing:Order|null=null;try{existing=await myOrder(r)}catch(e){if(!(e instanceof AppError)||e.status!==404)throw e}
+ // A validated different basket creates its own Reserve; the previous invoice stays intact.
+ if(existing&&existing.catalog_checkout_id!==linked.id)existing=null;
  if(existing&&(existing.order_type!=='reserve'||existing.reservation_status!=='AWAITING_DEPOSIT'||existing.proof_key||existing.catalog_checkout_id!==linked.id))throw new AppError(409,'Selesaikan atau tutup invoice sebelumnya terlebih dahulu. Reserve dan pesanan biasa memakai invoice terpisah.');
  if(existing?.discount_amount&&existing.customer_id!==(customer?.id??null))throw new AppError(409,'Masuk kembali ke akun yang digunakan untuk invoice diskon ini.');
  if(existing&&(existing.discount_voucher_id===CAMPAIGN_ID||storedCampaignSnapshot(existing))&&v.phone!==existing.phone)throw new AppError(409,'Nomor WhatsApp invoice promo sudah tersimpan. Hubungi ELITE jika perlu koreksi.');

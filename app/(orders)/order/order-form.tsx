@@ -125,7 +125,7 @@ export default function OrderForm({initialCatalogPending=false}:{initialCatalogP
     if(token&&(!o||o.catalog_token!==token)){
      const q=await resumeCatalogSelection(token,o,request,selectionPreview);
      if(!active)return;
-     setRewardChoice(requested&&/^[a-zA-Z0-9_-]{1,100}$/.test(requested)?requested:'auto');setOrder(null);setStep(1);setLinked(true);setCatalogToken(token);setConsent(false);setShippingPayment('prepaid');setQuote(null);setQuotes([]);setExpired(false);
+     setRewardChoice(requested&&/^[a-zA-Z0-9_-]{1,100}$/.test(requested)?requested:'auto');setOrder(null);setInvoiceId('');setResumeReady(true);setStep(1);setLinked(true);setCatalogToken(token);setConsent(false);setShippingPayment('prepaid');setQuote(null);setQuotes([]);setExpired(false);
      setCheckoutId(q.id??'');setPreviewItems(q.preview??[]);setReserveMode(q.orderType==='reserve');if(q.orderType==='reserve'){setReserveLines(q.lines);setDeposit(null)}
      setItemNames(q.lines.flatMap(l=>Array.from({length:l.quantity},()=>l.name+' · '+l.label)));
      setForm(f=>({...f,itemAmount:String(q.amount)}));

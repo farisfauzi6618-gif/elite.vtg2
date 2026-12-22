@@ -169,3 +169,8 @@ test('Malaysia preview retries, total reads and invoice resume never change any 
  const resumed=await m.orderGet(request('/api/order',undefined,cookie));assert.equal(resumed.status,200);const saved=await resumed.json();assert.equal(saved.total,order.total);assert.equal(saved.quote.malaysia.rateIdr,4307);
  assert.deepEqual((await db.execute({sql:'SELECT * FROM orders WHERE id=?',args:[order.id]})).rows[0],before);assert.equal(await count('orders'),1);
 });
+
+
+test('a fresh Malaysia basket uses current FX and a new invoice without updating the old pending invoice',async()=>{
+ await enable();const a=await payload(),first=await post(a),old=await first.json(),cookie=first.headers.get('set-cookie').split(';')[0],before=(await db.execute({sql:'SELECT * FROM orders WHERE id=?',args:[old.id]})).rows[0];await enable(4500);const b=await payload(3),key=m.newRequestKey(),second=await post(b,key,cookie);assert.equal(second.status,201,JSON.stringify(await second.clone().json()));const fresh=await second.json();assert.notEqual(fresh.id,old.id);assert.equal(fresh.quote.malaysia.rateIdr,4500);assert.equal(fresh.quantity,3);assert.equal(fresh.payment_method,'qris_dana');assert.equal((await(await post(b,key,cookie)).json()).id,fresh.id);assert.equal(await count('orders'),2);assert.deepEqual((await db.execute({sql:'SELECT * FROM orders WHERE id=?',args:[old.id]})).rows[0],before);const resumed=await(await m.orderGet(request('/api/order',undefined,cookie))).json();assert.equal(resumed.id,old.id);assert.equal(resumed.total,old.total);assert.equal(resumed.quote.malaysia.rateIdr,4307);
+});
