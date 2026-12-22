@@ -734,5 +734,21 @@
   "Pilih Malaysia saat checkout jika tersedia. Maksimal 3 barang / 1 kg per pesanan. Ongkir tetap per pesanan ditampilkan dalam MYR dan dikonversi ke IDR dengan kurs toko. Pembayaran memakai Touch n go Via QRIS dan tetap diverifikasi ELITE. Nominal MYR di eWallet mengikuti kurs eWallet. Reserve/DP dan promo ongkir domestik tidak berlaku.": "Choose Malaysia at checkout when available. Maximum 3 items / 1 kg per order. A flat fee per order is shown in MYR and converted to IDR using the store rate. Pay with Touch n go Via QRIS; ELITE still verifies receipt. The MYR amount in your eWallet follows its exchange rate. Reserve/DP and domestic shipping offers do not apply.",
   "Ongkir Malaysia flat per pesanan. Alamat diisi manual tanpa pencarian wilayah.": "Malaysia shipping is a flat fee per order. Enter your address manually; no location lookup is needed.",
   "Isi alamat pengiriman Malaysia.": "Enter your Malaysia shipping address.",
-  "Keranjang ini sudah dipakai untuk invoice sebelumnya. Kembali ke katalog, lalu mulai checkout baru. Invoice sebelumnya tetap tersimpan.": "This basket is already linked to a previous invoice. Return to the shop and start a new checkout. Your previous invoice is preserved."
+  "Keranjang ini sudah dipakai untuk invoice sebelumnya. Kembali ke katalog, lalu mulai checkout baru. Invoice sebelumnya tetap tersimpan.": "This basket is already linked to a previous invoice. Return to the shop and start a new checkout. Your previous invoice is preserved.",
+  "Pilih pengiriman": "Choose delivery",
+  "J&T Reguler": "J&T Regular",
+  "J&T Next Day": "J&T Next Day",
+  "Ongkir Dibayar di Tempat": "Pay Shipping on Delivery",
+  "Ongkir dibayar bersama harga barang.": "Shipping is paid with your items.",
+  "J&T Reguler · bayar ongkir ke kurir.": "J&T Regular · pay shipping to the courier.",
+  "Pilih wilayah untuk memeriksa layanan.": "Select your area to check services.",
+  "Memeriksa ketersediaan…": "Checking availability…",
+  "Perlindungan pengiriman Next Day belum tersedia.": "Next Day shipping protection is not available.",
+  "Belum tersedia untuk alamat ini.": "Not available for this address.",
+  "Ketersediaan belum dapat diperiksa.": "Availability could not be checked.",
+  "Pilih wilayah untuk melihat ongkir.": "Select your area to see shipping costs.",
+  "Layanan belum tersedia. Pilih ulang wilayah atau cek ulang ongkir.": "Service is not available. Select the area again or refresh shipping.",
+  "Tarif perlu diperbarui.": "Shipping rates need to be refreshed.",
+  "estimasi di kurir": "courier estimate",
+  "Estimasi dihitung sejak paket diterima kurir.": "Delivery estimates start when the courier receives the parcel."
 }

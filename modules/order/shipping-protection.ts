@@ -1,7 +1,7 @@
 import {db,AppError,myOrder} from './order-server';
 import {kiriminRatesReady,kiriminSettings,kiriminClient} from './shipping-settings';
 import {selectedKiriminRate,validKiriminOrigin} from './kiriminaja';
-import type {ShippingQuote} from './shipping-types';
+import {confirmedNextDay,type ShippingQuote} from './shipping-types';
 import type {Order} from './order-types';
 import {legacyProtection,type ProtectionConfig,type ProtectionFields,type ProtectionQuote} from './shipping-protection-types';
 
@@ -33,7 +33,7 @@ export function configuredJntProtection(value:number,config:ProtectionConfig):Pr
  return {fee,declaredValue:value,source:'jnt_counter',policyVersion:config.version,quotedAt:Date.now(),valueBasis:'before_voucher'};
 }
 
-export async function protectShippingQuotes(quotes:ShippingQuote[],value:number,config:ProtectionConfig){
+export async function protectShippingQuotes(quotes:ShippingQuote[],value:number,config:ProtectionConfig,allowUnavailableNextDay=false){
  if(!config.enabled)return quotes;
  if(!Number.isSafeInteger(value)||value<=0||value>10000000)throw new AppError(400,'Isi harga barang sebelum menghitung pengiriman terlindungi.');
  const first=quotes[0];if(!first||first.courier==='jne')throw new AppError(409,'Shipping Protection memerlukan layanan J&T yang didukung.');
@@ -44,11 +44,13 @@ export async function protectShippingQuotes(quotes:ShippingQuote[],value:number,
   const {config:sender}=await kiriminSettings();if(!validKiriminOrigin(sender.origin))throw new AppError(409,'Wilayah asal untuk Shipping Protection belum tersedia.');
   const client=await kiriminClient(),destination=await client.destination(first.destination);
   let rates;try{rates=await client.rates(sender.origin,destination,first.grams,value,true,sender)}catch{throw new AppError(503,'Total pengiriman terlindungi belum dapat dihitung. Coba lagi.');}
-  protectedQuotes=quotes.map(q=>{
-   const rate=selectedKiriminRate(rates,q.service);
-   if(!Number.isSafeInteger(rate.insurance)||rate.insurance<=0)throw new AppError(503,'Shipping Protection belum tersedia dari kurir. Coba lagi atau hubungi ELITE.VTG.');
-   return {...q,protection:{fee:rate.insurance,declaredValue:value,source:'kiriminaja' as const,policyVersion:config.version,quotedAt:Date.now(),valueBasis:'before_voucher' as const}};
+  protectedQuotes=quotes.flatMap(q=>{
+   let rate;
+   try{rate=selectedKiriminRate(rates,q.service)}catch(e){if(allowUnavailableNextDay&&confirmedNextDay(q))return [];throw e}
+   if(!Number.isSafeInteger(rate.insurance)||rate.insurance<=0){if(allowUnavailableNextDay&&confirmedNextDay(q))return [];throw new AppError(503,'Shipping Protection belum tersedia dari kurir. Coba lagi atau hubungi ELITE.VTG.');}
+   return [{...q,protection:{fee:rate.insurance,declaredValue:value,source:'kiriminaja' as const,policyVersion:config.version,quotedAt:Date.now(),valueBasis:'before_voucher' as const}}];
   });
+  if(!protectedQuotes.length)throw new AppError(409,'Shipping Protection belum tersedia untuk layanan ini. Pilih J&T Regular.');
   }
  }else{
   if(config.mode!=='jnt_counter')throw new AppError(503,'Layanan Shipping Protection belum terhubung. Coba lagi atau hubungi ELITE.VTG.');

@@ -1,0 +1,71 @@
+import test,{beforeEach,afterEach,after} from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp,mkdir,writeFile,rm} from 'node:fs/promises';
+import os from 'node:os';import path from 'node:path';import {pathToFileURL} from 'node:url';
+import {build} from 'esbuild';import {createElement} from 'react';import {renderToStaticMarkup} from 'react-dom/server';
+import {migrate} from '../scripts/migration-core.mjs';
+const dir=await mkdtemp(path.join(os.tmpdir(),'elite-shipping-options-'));
+Object.assign(process.env,{TURSO_DATABASE_URL:'file:'+path.join(dir,'initial.db'),TURSO_AUTH_TOKEN:'',AUTH_SECRET:'a'.repeat(64),CONFIG_SECRET:'b'.repeat(64),RAJAONGKIR_CONFIG_SECRET:'c'.repeat(64),RAJAONGKIR_API_KEY:'FIXTURE_RAJA_ONLY_KEY',SITE_ORIGIN:'https://elite.test',PAYMENT_BCA_ACCOUNT_NUMBER:'0000000000',PAYMENT_BCA_ACCOUNT_HOLDER:'SIMULATION ONLY',STORAGE_DRIVER:'local',LOCAL_STORAGE_PATH:path.join(dir,'files')});delete process.env.VERCEL;delete process.env.BLOB_READ_WRITE_TOKEN;
+await mkdir('.test-runtime/tests',{recursive:true});const file=path.resolve('.test-runtime/tests/shipping-options.mjs');
+await build({stdin:{contents:`export * from './modules/order/shipping-types';export {readDraft,writeDraft,newRequestKey} from './modules/order/checkout-ux';export {ShippingOptions} from './components/shipping-options';export {getSqlClient} from './lib/database';export {encrypt,hash} from './modules/order/order-server';export {createCheckout} from './modules/catalog/checkout';export {loadQuote,searchDestinations} from './modules/order/checkout-shipping';export {POST as shippingPost} from './app/api/shipping/route';export {POST as orderPost,GET as orderGet} from './app/api/order/route';export {invoiceText,telegramInvoiceCaption} from './modules/order/order-types';`,resolveDir:process.cwd(),loader:'ts'},bundle:true,format:'esm',platform:'node',packages:'external',outfile:file,banner:{js:"import {createRequire} from 'node:module';const require=createRequire(import.meta.url);"},plugins:[{name:'next',setup(b){b.onResolve({filter:/^next\/(headers|navigation)$/},a=>({path:a.path+'.js',external:true}))}}]});
+const m=await import(pathToFileURL(file));let client,nextDay,ambiguous,providerDown,insuranceNextDay,calls;
+const rawLocation=(id,village,district,city,province,zip)=>({id,label:[village,district,city,province,zip].join(', '),province_name:province,city_name:city,district_name:district,subdistrict_name:village,zip_code:zip});
+const origin=rawLocation(1,'Baleendah','Baleendah','Kabupaten Bandung','Jawa Barat','40375'),dest=rawLocation(2,'Gambir','Gambir','Jakarta Pusat','DKI Jakarta','10110');
+const oldFetch=globalThis.fetch;
+globalThis.fetch=async(input,init={})=>{
+ const u=new URL(String(input));calls.push({host:u.hostname,path:u.pathname});
+ if(u.hostname==='rajaongkir.komerce.id'){
+  if(providerDown)throw Error('SIMULATED PROVIDER FAILURE');
+  if(u.pathname.endsWith('/domestic-destination'))return Response.json({meta:{code:200,status:'success'},data:[u.searchParams.get('search')==='Baleendah'?origin:dest]});
+  if(u.pathname.endsWith('/domestic-cost'))return Response.json({meta:{code:200,status:'success'},data:[{code:'jnt',service:'EZ',description:'Regular',cost:11000,etd:'2-3 hari'},...(nextDay?[{code:'jnt',service:'JND',description:'J&T Next Day',cost:32000,etd:'1-2 hari'}]:[]),...(ambiguous?[{code:'jnt',service:'SUPER',description:'J&T Super',cost:28000,etd:'1 hari'},{code:'jnt',service:'JSD',description:'Same Day',cost:39000,etd:'0-1 hari'}]:[])]});
+ }
+ if(u.hostname==='client.kiriminaja.com'){
+  if(u.pathname.endsWith('/addresses'))return Response.json({status:true,data:[{subdistrict_id:202,district_id:22,province_id:2,city_id:2,full_address:dest.label}]});
+  if(u.pathname.endsWith('/shipping_price'))return Response.json({status:true,results:[{service:'jnt',service_type:'EZ',service_name:'Regular',cost:11000,discount_amount:0,insurance:350,etd:'2-3 hari'},...(insuranceNextDay?[{service:'jnt',service_type:'JND',service_name:'Next Day',cost:32000,discount_amount:0,insurance:500,etd:'1-2 hari'}]:[])]});
+ }
+ throw Error('External request prohibited in fixture: '+u.hostname);
+};
+beforeEach(async()=>{nextDay=true;ambiguous=false;providerDown=false;insuranceNextDay=true;calls=[];process.env.TURSO_DATABASE_URL='file:'+path.join(dir,crypto.randomUUID()+'.db');client=m.getSqlClient();await migrate(client,new URL('../migrations/',import.meta.url));await client.execute({sql:"INSERT INTO settings(id,bot_cipher,chat_id,webhook_cipher,webhook_active) VALUES(1,?,'SIMULATED_CHAT',?,1)",args:[await m.encrypt('FIXTURE_BOT'),await m.encrypt('FIXTURE_WEBHOOK')]});await client.execute('UPDATE shipping_protection_config SET enabled=0');const now=new Date().toISOString();await client.execute({sql:"INSERT INTO products(id,shortcode,instagram_url,name,brand,price,status,reviewed,photo_key,created_at,updated_at,published_at) VALUES('p','SIMULATION','','FIXTURE SHIRT','Uniqlo',175000,'published',1,'fixture',?,?,?)",args:[now,now,now]});await client.execute("INSERT INTO size_groups(id,product_id,fits,qty,length_cm,width_cm) VALUES('g','p','[\"M\"]',10,70,50)");});
+afterEach(()=>client.close());after(async()=>{globalThis.fetch=oldFetch;await rm(file,{force:true});assert.equal(path.dirname(dir),os.tmpdir());await rm(dir,{recursive:true,force:true,maxRetries:8,retryDelay:200})});
+const req=(url,body,cookie='',key)=>new Request('https://elite.test'+url,{method:body===undefined?'GET':'POST',headers:{origin:'https://elite.test','content-type':'application/json',cookie,...(key?{'Idempotency-Key':key}:{})},...(body===undefined?{}:{body:JSON.stringify(body)})});
+async function rates(version=1){const search=await m.shippingPost(req('/api/shipping',{action:'search',query:'Gambir',...(version?{optionsVersion:version}:{})}));assert.equal(search.status,200);return m.shippingPost(req('/api/shipping',{action:'rates',destinationId:2,quantity:1,itemAmount:175000,...(version?{optionsVersion:version}:{})}));}
+async function orderPayload(quote,payment='prepaid'){const checkout=await m.createCheckout({lines:[{productId:'p',groupId:'g',quantity:1}]}),catalogToken=new URL(checkout.url,'https://elite.test').searchParams.get('catalog');return {country:'ID',name:'SIMULATED BUYER',phone:'081234567890',address:'SIMULATED STREET NUMBER ONE',postcode:'10110',items:['FIXTURE SHIRT'],quantity:1,itemAmount:1,catalogToken,quoteId:quote.id,shippingPayment:payment,consent:true,rewardChoice:'none',paymentMethod:'bca_transfer'};}
+async function kirimin(){await client.execute({sql:'UPDATE settings SET kirimin_cipher=?,kirimin_config=? WHERE id=1',args:[await m.encrypt('FIXTURE_KIRIMIN'),JSON.stringify({environment:'production',enabled:false,origin:{provider:'kiriminaja',id:101,districtId:11,provinceId:1,cityId:1,label:origin.label,village:'Baleendah',district:'Baleendah',city:'Bandung',province:'Jawa Barat',postcode:'40375'}})]});}
+test('Next Day classifier requires a known service or an explicit Next Day description, never ETD or Super alone',()=>{
+ for(const service of ['JND','Next Day','J&T Next Day'])assert.equal(m.nextDayJnt(service),true);
+ for(const service of ['EZ','ECO','SUPER','JSD','SUPERFAST'])assert.equal(m.nextDayJnt(service),false);
+ assert.equal(m.nextDayJnt('SUPER','J&T Next Day'),true);assert.equal(m.nextDayJnt('JND','Same Day'),false);
+});
+test('new choices use RajaOngkir even when KiriminAja is configured and persist confirmed route-bound quotes',async()=>{
+ await kirimin();const response=await rates(),data=await response.json();assert.equal(response.status,200);assert.equal(data.options.nextDay,'available');assert.deepEqual(data.quotes.map(q=>q.service),['EZ','JND']);assert.ok(data.quotes.every(q=>q.optionsVersion===1&&q.destination.id===2));const next=data.quotes[1];assert.equal(next.serviceName,'J&T Next Day');assert.equal(m.confirmedNextDay(next),true);assert.ok(calls.every(c=>c.host==='rajaongkir.komerce.id'));assert.equal((await m.loadQuote(next.id,'10110','prepaid')).amount,32000);
+});
+test('regular-only or ambiguous Super responses keep Next Day unavailable',async()=>{
+ nextDay=false;ambiguous=true;const response=await rates(),data=await response.json();assert.equal(response.status,200);assert.equal(data.options.nextDay,'unavailable');assert.deepEqual(data.quotes.map(q=>q.service),['EZ']);assert.equal(m.shippingOptionQuote(data.quotes,'next_day'),null);
+});
+test('provider failure never fabricates a Next Day quote',async()=>{
+ providerDown=true;const response=await m.shippingPost(req('/api/shipping',{action:'search',optionsVersion:1,query:'Gambir'}));assert.equal(response.status,503);assert.equal((await client.execute('SELECT COUNT(*) n FROM shipping_quotes')).rows[0].n,0);
+});
+test('Next Day cannot be switched to collect and unknown or unconfirmed new services are rejected server-side',async()=>{
+ const data=await(await rates()).json(),next=data.quotes.find(m.confirmedNextDay),regular=data.quotes.find(q=>m.regularJnt(q.service));await assert.rejects(m.loadQuote(next.id,'10110','collect'),e=>e.status===409);assert.equal((await m.loadQuote(regular.id,'10110','collect')).paymentMode,'collect');await assert.rejects(m.loadQuote(next.id,'99999','prepaid'),e=>e.status===409);await client.execute({sql:'UPDATE shipping_quotes SET payload=? WHERE id=?',args:[JSON.stringify({...next,nextDayConfirmed:false}),next.id]});await assert.rejects(m.loadQuote(next.id,'10110','prepaid'),e=>e.status===409);
+});
+test('Raja counter protection retains Regular and disables Next Day instead of inventing a premium',async()=>{
+ await client.execute("UPDATE shipping_protection_config SET enabled=1,mode='jnt_counter'");const data=await(await rates()).json();assert.equal(data.options.nextDay,'protection_unavailable');assert.deepEqual(data.quotes.map(q=>q.service),['EZ']);assert.equal(data.quotes[0].protection.fee,350);
+});
+test('confirmed API insurance enables Next Day, while missing Next Day insurance preserves Regular',async()=>{
+ await kirimin();await client.execute("UPDATE shipping_protection_config SET enabled=1,mode='courier_api'");let data=await(await rates()).json();assert.equal(data.options.nextDay,'available');assert.equal(data.quotes.find(m.confirmedNextDay).protection.fee,500);assert.equal(calls.filter(c=>c.path.endsWith('/shipping_price')).length,1);insuranceNextDay=false;data=await(await rates()).json();assert.equal(data.options.nextDay,'protection_unavailable');assert.ok(data.quotes.some(q=>m.regularJnt(q.service)));assert.equal(data.quotes.some(m.confirmedNextDay),false);
+});
+for(const option of ['regular','next_day','collect'])test('server prices '+option+' and records the chosen service/payment in the new invoice',async()=>{
+ const data=await(await rates()).json(),q=m.shippingOptionQuote(data.quotes,option),body=await orderPayload(q,option==='collect'?'collect':'prepaid'),key=m.newRequestKey();const response=await m.orderPost(req('/api/order',body,'',key)),o=await response.json();assert.equal(response.status,201,JSON.stringify(o));assert.equal(o.item_amount,175000);assert.equal(o.shipping_amount,option==='collect'?0:q.amount);assert.equal(o.total,175000+(option==='collect'?0:q.amount));assert.equal(o.quote.service,q.service);assert.equal(o.quote.paymentMode,body.shippingPayment);assert.equal(o.quote.optionsVersion,1);if(option==='next_day'){assert.match(m.invoiceText(o,{includeCourier:true}),/Next Day/);assert.match(m.telegramInvoiceCaption(o),/Next Day/)}
+});
+test('legacy invoice payload, totals, service and payment remain unchanged after new quotes and idempotent replay',async()=>{
+ const legacy=await(await rates(null)).json(),q=legacy.quotes.find(q=>q.service==='JND');assert.equal(q.optionsVersion,undefined);assert.equal(q.serviceName,'J&T Next Day');const body=await orderPayload(q,'collect'),key=m.newRequestKey(),first=await m.orderPost(req('/api/order',body,'',key)),o=await first.json();assert.equal(first.status,201,JSON.stringify(o));const cookie=first.headers.get('set-cookie').split(';')[0],before=(await client.execute('SELECT * FROM orders')).rows;
+ nextDay=false;await rates();await client.execute('UPDATE shipping_quotes SET expires_at=0');const replay=await m.orderPost(req('/api/order',body,cookie,key));assert.equal(replay.status,200);assert.equal((await replay.json()).total,o.total);assert.equal((await m.orderGet(req('/api/order',undefined,cookie))).status,200);assert.deepEqual((await client.execute('SELECT * FROM orders')).rows,before);
+});
+test('radio cards never enable Next Day from a status label without a confirmed quote',()=>{
+ const base={id:'f'.repeat(64),optionsVersion:1,destination:{id:2},amount:11000,grams:1000,service:'EZ',courier:'jnt',etd:'2-3 hari',source:'RajaOngkir/Komerce',expiresAt:Date.now()+10000};const props={quotes:[base],selected:base,payment:'prepaid',nextDay:'available',loading:false,expired:false,hasDestination:true,onChoose:()=>{}};
+ let html=renderToStaticMarkup(createElement(m.ShippingOptions,props));assert.equal((html.match(/type="radio"/g)||[]).length,3);assert.match(html.match(/<input[^>]*value="next_day"[^>]*>/)[0],/disabled/);
+ const next={...base,id:'a'.repeat(64),service:'JND',serviceDescription:'Next Day',nextDayConfirmed:true,amount:32000};html=renderToStaticMarkup(createElement(m.ShippingOptions,{...props,quotes:[base,next],selected:next}));assert.doesNotMatch(html.match(/<input[^>]*value="next_day"[^>]*>/)[0],/disabled/);assert.match(html,/J&amp;T Next Day/);assert.equal(m.shippingOptionQuote([base],'next_day'),null);
+});
+test('draft choice survives refresh without storing a quote and rejects unknown choices',()=>{
+ const data=new Map(),storage={getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,v),removeItem:k=>data.delete(k)},draft={shippingOption:'next_day',recipient:{name:'Fixture',phone:'081234567890',address:'Fixture street',postcode:'10110'},destination:{id:2,label:'Fixture',postalCode:'10110'},shippingPayment:'prepaid',paymentMethod:'bca_transfer',requestKey:m.newRequestKey(),expiresAt:Date.now()+10000};m.writeDraft(storage,'draft',draft);assert.deepEqual(m.readDraft(storage,'draft'),draft);assert.equal(JSON.stringify(draft).includes('quoteId'),false);m.writeDraft(storage,'bad',{...draft,shippingOption:'fake'});assert.equal(m.readDraft(storage,'bad'),null);
+});

@@ -29,3 +29,19 @@ body:has([data-section="order"]) .payment-methods{border:0;padding:0;margin:24px
 /* Compact automatic shipping information and checkout recovery. */
 body:has([data-section="order"]) .shipping-auto{font-size:12px;line-height:1.5;color:#657483;margin:-6px 0 14px;overflow-wrap:anywhere}body:has([data-section="order"]) .shipping-auto span{color:var(--ink)}body:has([data-section="order"]) .error-recovery{display:block;margin-top:8px;text-decoration:underline}body:has([data-section="order"]) .order-grid .main-panel .section-title{margin-bottom:18px}body:has([data-section="order"]) .order-grid .main-panel form>label{margin-bottom:16px}
 @media(max-width:760px){body:has([data-section="order"]) .shell{padding-top:22px}body:has([data-section="order"]) .intro{margin-bottom:18px}body:has([data-section="order"]) .intro h1{font-size:29px;line-height:1.2}body:has([data-section="order"]) .intro p{line-height:1.55;margin-top:8px}body:has([data-section="order"]) .steps{margin-bottom:18px}body:has([data-section="order"]) .main-panel{padding:20px 16px}body:has([data-section="order"]) .side-panel .summary{padding:20px}body:has([data-section="order"]) .payment-methods{margin-top:18px}body:has([data-section="order"]) .payment-choice{padding:12px}body:has([data-section="order"]) .payment-instruction{margin:14px 0 18px}body:has([data-section="order"]) .customer-tracking{margin-top:22px;padding-top:18px}}
+
+/* Versioned domestic delivery choices; stored legacy invoices keep their original controls. */
+body:has([data-section="order"]) .shipping-options{border:0;padding:0;margin:16px 0 8px;display:grid;gap:10px;min-width:0}
+body:has([data-section="order"]) .shipping-options legend{font-size:14px;font-weight:600;margin-bottom:12px;padding:0}
+body:has([data-section="order"]) .shipping-option{display:flex;align-items:flex-start;gap:11px;border:1px solid #dededb;border-radius:8px;background:#fff;padding:15px;margin:0;min-height:76px;cursor:pointer}
+body:has([data-section="order"]) .shipping-option.selected{border-color:var(--navy);background:#f3f5f7;box-shadow:inset 0 0 0 1px var(--navy)}
+body:has([data-section="order"]) .shipping-option:focus-within{outline:2px solid #879eb3;outline-offset:3px}
+body:has([data-section="order"]) .shipping-option input[type=radio]{width:18px;height:18px;margin:3px 0 0;padding:0;flex:0 0 18px;accent-color:var(--navy)}
+body:has([data-section="order"]) .shipping-option-copy{display:grid;gap:5px;min-width:0;flex:1}
+body:has([data-section="order"]) .shipping-option-copy strong{font-size:14px;line-height:1.4;font-weight:600;color:var(--ink)}
+body:has([data-section="order"]) .shipping-option small{font-size:12px;line-height:1.5;color:#657483;margin:0}
+body:has([data-section="order"]) .shipping-option-price{font-size:14px;line-height:1.45;white-space:nowrap;text-align:right;color:var(--navy);font-weight:600;display:grid;gap:4px}
+body:has([data-section="order"]) .shipping-option.unavailable{background:#fafaf7;cursor:default;border-color:#e5e5df}
+body:has([data-section="order"]) .shipping-option.unavailable .shipping-option-copy strong{color:#78818b}
+body:has([data-section="order"]) .shipping-option-help{font-size:12px;line-height:1.6;color:#657483;margin:3px 0 0}
+@media(max-width:420px){body:has([data-section="order"]) .shipping-option{padding:13px 11px;gap:9px}body:has([data-section="order"]) .shipping-option-price{font-size:13px}body:has([data-section="order"]) .shipping-option-copy strong{font-size:13px}}
