@@ -750,5 +750,21 @@
   "Layanan belum tersedia. Pilih ulang wilayah atau cek ulang ongkir.": "Service is not available. Select the area again or refresh shipping.",
   "Tarif perlu diperbarui.": "Shipping rates need to be refreshed.",
   "estimasi di kurir": "courier estimate",
-  "Estimasi dihitung sejak paket diterima kurir.": "Delivery estimates start when the courier receives the parcel."
+  "Estimasi dihitung sejak paket diterima kurir.": "Delivery estimates start when the courier receives the parcel.",
+  "Total pembayaran belum selesai dimuat. Isian Anda tetap tersimpan. Coba lagi.": "Your payment total has not finished loading. Your details are still saved. Please try again.",
+  "Ongkir Malaysia belum dapat dimuat. Coba lagi.": "Malaysia shipping could not be loaded. Please try again.",
+  "Reserve/DP belum tersedia untuk Malaysia. Pilih checkout reguler.": "Reserve/deposit is not available for Malaysia. Choose regular checkout.",
+  "Pengiriman Malaysia maksimal 3 barang per pesanan. Kurangi barang untuk melanjutkan.": "Malaysia shipping allows up to 3 items per order. Remove items to continue.",
+  "Menyiapkan checkout Malaysia…": "Preparing Malaysia checkout…",
+  "Pembayaran QRIS Malaysia sedang tidak tersedia. Coba muat ulang atau hubungi ELITE.VTG.": "QRIS payment for Malaysia is currently unavailable. Reload or contact ELITE.VTG.",
+  "Checkout Malaysia sedang tidak tersedia. Coba muat ulang atau hubungi ELITE.VTG.": "Malaysia checkout is currently unavailable. Reload or contact ELITE.VTG.",
+  "Penghitungan ongkir lebih lama dari biasanya. Isian Anda tetap tersimpan.": "Shipping is taking longer than usual. Your details are still saved.",
+  "Menghitung ongkir Malaysia…": "Calculating Malaysia shipping…",
+  "Tarif telah kedaluwarsa. Cek ulang ongkir sebelum melanjutkan.": "The shipping quote has expired. Check shipping again to continue.",
+  "Memperbarui total pembayaran…": "Updating your payment total…",
+  "Muat ulang checkout": "Reload checkout",
+  "Ongkir Malaysia International Shipping": "Malaysia International Shipping",
+  "Data checkout belum selesai dimuat. Muat ulang untuk mencoba lagi.": "Checkout details have not finished loading. Reload to try again.",
+  "Data akun belum selesai dimuat. Isian Anda tetap ada di formulir. Coba lagi.": "Your account has not finished loading. Your details are still in the form. Please try again.",
+  "Total pembayaran belum dapat diperiksa. Coba lagi.": "Your payment total could not be checked. Please try again."
 }
